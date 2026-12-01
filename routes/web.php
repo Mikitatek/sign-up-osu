@@ -31,7 +31,7 @@ Route::get('/politica-cookies', [LegalController::class, 'cookies'])->name('poli
 // MAGAZIN PART
 Route::get('/magazin', [MagazinController::class, 'showMagazin'])->name('magazin');
 
-// Route::get('/editie-speciala', [MagazinController::class, 'showEditieLimitata'])->name('editie-speciala');
+Route::get('/editie-speciala', [MagazinController::class, 'showEditieLimitata'])->name('editie-speciala');
 
 Route::get('/valori-nutritionale', [MagazinController::class, 'showValoriNutritionale'])->name('valori-nutritionale');
 

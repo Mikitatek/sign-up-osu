@@ -103,7 +103,15 @@ export default function EditieLimitata() {
     });
 
     const [formErrors, setFormErrors] = useState({});
-    const [captchaVerified, setCaptchaVerified] = useState(false);
+    const [captchaToken, setCaptchaToken] = useState(null);
+    const captchaRef = useRef(null);
+    const placingOrder = useRef(false);
+
+    // Tokenul e de unică folosință: după o încercare eșuată trebuie bifat din nou.
+    const resetCaptcha = () => {
+        captchaRef.current?.reset();
+        setCaptchaToken(null);
+    };
 
     const form = useRef();
 
@@ -358,7 +366,7 @@ export default function EditieLimitata() {
             });
             return;
         }
-        if (!captchaVerified) {
+        if (!captchaToken) {
             setFormErrors({
                 general: "Te rugăm să confirmi că nu ești robot.",
             });
@@ -396,6 +404,19 @@ export default function EditieLimitata() {
             return;
         }
 
+        // Al doilea click ar refolosi tokenul și ar fi refuzat.
+        if (placingOrder.current) return;
+        placingOrder.current = true;
+
+        const fail = (message) => {
+            resetCaptcha();
+            setFormErrors({
+                general:
+                    message ||
+                    "Nu am putut porni plata. Te rugăm să încerci din nou.",
+            });
+        };
+
         try {
             // Prețurile, discountul și transportul se calculează pe server,
             // din prețurile reale Stripe — aici trimitem doar produsele alese.
@@ -403,19 +424,29 @@ export default function EditieLimitata() {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
+                    Accept: "application/json",
                     "X-CSRF-TOKEN": document
                         .querySelector('meta[name="csrf-token"]')
                         .getAttribute("content"),
                 },
                 body: JSON.stringify({
+                    // Gramajul e fix, deci nu e o opțiune prețuită pe server.
                     items: cartItems.map((item) => ({
                         product_id: item.id,
-                        option: item.option || "-",
+                        option: "-",
                         quantity: item.qty,
                     })),
                     context: "editie-limitata",
                     promoCode: promoCode.trim(),
-                    orderData: formData,
+                    orderData: {
+                        ...formData,
+                        scheduledDate: formData.scheduledDate || minOrderDate,
+                        scheduledTime:
+                            formData.scheduledHour === "asap"
+                                ? "La orice oră"
+                                : formData.scheduledHour,
+                    },
+                    recaptchaToken: captchaToken,
                 }),
             });
 
@@ -429,14 +460,13 @@ export default function EditieLimitata() {
                 const stripe = await stripePromise;
                 stripe.redirectToCheckout({ sessionId: session.id });
             } else {
-                setFormErrors({
-                    general:
-                        session.error ||
-                        "Nu am putut porni plata. Te rugăm să încerci din nou.",
-                });
+                fail(session.error);
             }
         } catch (error) {
             console.error("Checkout error:", error);
+            fail();
+        } finally {
+            placingOrder.current = false;
         }
     };
 
@@ -1217,8 +1247,8 @@ export default function EditieLimitata() {
                 isEmailValid={isEmailValid}
                 formErrors={formErrors}
                 setFormErrors={setFormErrors}
-                captchaVerified={captchaVerified}
-                setCaptchaVerified={setCaptchaVerified}
+                captchaRef={captchaRef}
+                setCaptchaToken={setCaptchaToken}
                 minOrderDate={minOrderDate}
                 maxOrderDate={maxOrderDate}
                 generateTimeOptionsDynamic={generateTimeOptionsDynamic}
@@ -1251,8 +1281,8 @@ function CartModal({
     isEmailValid,
     formErrors,
     setFormErrors,
-    captchaVerified,
-    setCaptchaVerified,
+    captchaRef,
+    setCaptchaToken,
     minOrderDate,
     maxOrderDate,
     generateTimeOptionsDynamic,
@@ -1656,11 +1686,12 @@ function CartModal({
                             }}
                         >
                             <ReCAPTCHA
+                                ref={captchaRef}
                                 //live
-                                sitekey="6LeqX14rAAAAAI4xzmtc7bylyMAbvVwDPJvSBi2l"
+                                sitekey="6LfYzhguAAAAAG6wVUOX6MYNEnCjqUqKslgrlSdm"
                                 //test
                                 // sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
-                                onChange={() => setCaptchaVerified(true)}
+                                onChange={setCaptchaToken}
                             />
                         </div>
                         {cartItems.length === 0 && (

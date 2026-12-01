@@ -136,6 +136,34 @@ class OnlineOrderTest extends TestCase
         $this->assertSame(2, $order->items[0]['quantity']);
     }
 
+    public function test_the_cozonac_page_cart_is_priced_by_slug_with_the_limited_edition_threshold(): void
+    {
+        $this->product([
+            'name' => 'Cozonac Artizanal Nucă Învelit în Ciocolată',
+            'slug' => 'cozonac-nuca-ciocolata-2025',
+            'category' => 'Ediție limitată',
+            'price' => 3990,
+        ]);
+
+        // the page sends the slug, no priced option, and its own date/time pick
+        $payload = [
+            'items' => [['product_id' => 'cozonac-nuca-ciocolata-2025', 'option' => '-', 'quantity' => 2]],
+            'context' => 'editie-limitata',
+            'orderData' => $this->payload($this->product(), [
+                'scheduledDate' => '2026-12-20',
+                'scheduledTime' => 'La orice oră',
+            ])['orderData'],
+        ];
+
+        $this->postJson('/place-cash-order', $payload)->assertOk();
+
+        $order = Order::sole();
+        $this->assertSame(0, $order->transport_fee);
+        $this->assertSame(7980, $order->total);
+        $this->assertSame('2026-12-20', $order->scheduled_date);
+        $this->assertSame('La orice oră', $order->scheduled_time);
+    }
+
     public function test_a_cash_order_emails_the_restaurant_and_the_customer(): void
     {
         $this->postJson('/place-cash-order', $this->payload($this->product()))->assertOk();

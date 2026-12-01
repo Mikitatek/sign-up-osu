@@ -133,17 +133,17 @@ export default function ShopPage() {
             ctaHref: "#maijos", // where the CTA should go
             ctaLabel: "Comandă acum!",
         },
-        // {
-        //     id: 2,
-        //     variant: "cozonaci",
-        //     img: "/img/cozonaci.jpeg",
-        //     title: "Cozonac Artizanal de Crăciun",
-        //     subtitle:
-        //         "Disponibil doar în sezon • Făcut în casă și cu umplutură generoasă",
-        //     link: "/editie-speciala",
-        //     ctaHref: "/editie-speciala", // where the CTA should go
-        //     ctaLabel: "Vezi mai multe!",
-        // },
+        {
+            id: 2,
+            variant: "cozonaci",
+            img: "/img/cozonaci.jpeg",
+            title: "Cozonac Artizanal de Crăciun",
+            subtitle:
+                "Disponibil doar în sezon • Făcut în casă și cu umplutură generoasă",
+            link: "/editie-speciala",
+            ctaHref: "/editie-speciala", // where the CTA should go
+            ctaLabel: "Vezi mai multe!",
+        },
     ];
 
     const [current, setCurrent] = useState(0);
