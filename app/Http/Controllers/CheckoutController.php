@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\Product;
 use App\Services\RecaptchaVerifier;
+use App\Support\CozonacSchedule;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -26,10 +27,8 @@ class CheckoutController extends Controller
 {
     private const TRANSPORT_FEE = 1800; // bani
 
-    /** free-transport thresholds (bani) */
+    /** free transport from this subtotal (bani); cozonac deliveries are always free */
     private const THRESHOLD_MAGAZIN = 8000;
-
-    private const THRESHOLD_EDITIE = 6000;
 
     private const CATEGORY_EDITIE = 'Ediție limitată';
 
@@ -108,6 +107,8 @@ class CheckoutController extends Controller
             ]);
 
             return response()->json(['id' => $session->id]);
+        } catch (HttpResponseException $e) {
+            throw $e; // a message for the customer, already in its response
         } catch (\Exception $e) {
             Log::error('Stripe checkout error: '.$e->getMessage());
 
@@ -115,7 +116,11 @@ class CheckoutController extends Controller
         }
     }
 
-    /** A cash order needs no payment confirmation, so it is Placed right away. */
+    /**
+     * An order paid when it is handed over, in cash or by card on the
+     * courier's (or the counter's) POS terminal, needs no payment
+     * confirmation, so it is Placed right away.
+     */
     public function placeCashOrder(Request $request)
     {
         $validated = $this->validateOrder($request);
@@ -130,13 +135,17 @@ class CheckoutController extends Controller
 
             $order = $this->createOrder($validated, $cart, [
                 'status' => OrderStatus::Placed,
-                'payment_method' => 'cash',
+                'payment_method' => ($validated['orderData']['paymentMethod'] ?? null) === 'card_pos'
+                    ? 'card_pos'
+                    : 'cash',
                 'placed_at' => now(),
             ]);
 
             $order->queueNotifications();
 
             return response()->json(['number' => $order->number]);
+        } catch (HttpResponseException $e) {
+            throw $e; // a message for the customer, already in its response
         } catch (\Exception $e) {
             Log::error('Cash order error: '.$e->getMessage());
 
@@ -159,6 +168,7 @@ class CheckoutController extends Controller
             'orderData.phone' => ['required', 'string', 'max:32'],
             'orderData.email' => ['required', 'email', 'max:255'],
             'orderData.deliveryType' => ['required', 'in:livrare,ridicare'],
+            'orderData.paymentMethod' => ['nullable', 'in:card,cash,card_pos'],
             'orderData.street' => ['required_if:orderData.deliveryType,livrare', 'nullable', 'string', 'max:255'],
             'orderData.city' => ['required_if:orderData.deliveryType,livrare', 'nullable', 'string', 'max:255'],
             'orderData.apartment' => ['nullable', 'string', 'max:50'],
@@ -189,7 +199,7 @@ class CheckoutController extends Controller
 
         $items = [];
         $subtotal = 0;
-        $editieItemsOnly = true;
+        $editieItems = 0;
 
         foreach ($validated['items'] as $item) {
             $product = $this->findProduct($item['product_id']);
@@ -204,8 +214,8 @@ class CheckoutController extends Controller
                 return null;
             }
 
-            if ($product->category !== self::CATEGORY_EDITIE) {
-                $editieItemsOnly = false;
+            if ($product->category === self::CATEGORY_EDITIE) {
+                $editieItems++;
             }
 
             $subtotal += $unitAmount * $item['quantity'];
@@ -219,11 +229,22 @@ class CheckoutController extends Controller
             ];
         }
 
-        // the threshold follows the cart's contents, not a client-sent flag
-        $threshold = $editieItemsOnly ? self::THRESHOLD_EDITIE : self::THRESHOLD_MAGAZIN;
+        // the rules follow the cart's contents, not a client-sent flag
+        $form = $validated['orderData'];
+        if ($editieItems > 0) {
+            // cozonaci go out on their own days, so they are their own order
+            $problem = $editieItems < count($items)
+                ? 'Cozonacii se comandă separat, din pagina lor. Scoate din coș kurtosul sau langoșii.'
+                : CozonacSchedule::problem($form['deliveryType'], $form['scheduledDate'] ?? null);
+            if ($problem) {
+                throw new HttpResponseException(response()->json(['error' => $problem], 422));
+            }
+        }
+
         $discountedSubtotal = (int) round($subtotal * ((100 - $discount) / 100));
-        $isPickup = $validated['orderData']['deliveryType'] === 'ridicare';
-        $transportFee = ($isPickup || $discountedSubtotal >= $threshold) ? 0 : self::TRANSPORT_FEE;
+        $isPickup = $form['deliveryType'] === 'ridicare';
+        $freeTransport = $isPickup || $editieItems > 0 || $discountedSubtotal >= self::THRESHOLD_MAGAZIN;
+        $transportFee = $freeTransport ? 0 : self::TRANSPORT_FEE;
 
         return [
             'items' => $items,

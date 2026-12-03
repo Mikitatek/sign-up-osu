@@ -88,6 +88,7 @@ class OrderController extends Controller
             'next_action' => $order->nextActionLabel(),
             'can_cancel' => $order->isCancellable(),
             'payment_method' => $order->payment_method,
+            'payment_label' => $order->paymentLabel(),
             'contact_name' => $order->contact_name,
             'contact_phone' => $order->contact_phone,
             'delivery_type' => $order->delivery_type,

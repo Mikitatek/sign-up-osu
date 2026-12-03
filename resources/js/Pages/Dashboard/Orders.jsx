@@ -69,8 +69,8 @@ function OrderCard({ order }) {
             </p>
 
             <p className="mt-1 text-sm text-gray-700">
-                {order.payment_method === "card" ? "Card (plătit)" : "Numerar"}{" "}
-                · <span className="font-semibold">{lei(order.total)}</span>
+                {order.payment_label} ·{" "}
+                <span className="font-semibold">{lei(order.total)}</span>
             </p>
 
             <ul className="mt-3 text-sm">
@@ -106,9 +106,7 @@ function OrderCard({ order }) {
             {order.status === "cancelled" && (
                 <div className="mt-3 rounded bg-gray-50 p-2 text-sm text-gray-700">
                     <p>Motiv: {order.cancellation_reason}</p>
-                    {order.refunded && (
-                        <p>Plata a fost returnată pe card.</p>
-                    )}
+                    {order.refunded && <p>Plata a fost returnată pe card.</p>}
                 </div>
             )}
 

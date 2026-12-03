@@ -33,7 +33,7 @@ export default function Confidentialitate() {
                         batranul-osu@gmail.com
                     </a>{" "}
                     &middot; Telefon:{" "}
-                    <a href="tel:+40723758663">0723 758 663</a>
+                    <a href="tel:+40752381933">0752 381 933</a>
                 </li>
             </ul>
 

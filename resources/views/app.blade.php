@@ -47,7 +47,7 @@
         "name": "Bătrânul Osu",
         "image": "https://www.batranul-osu.ro/images/og-image.jpg",
         "url": "https://www.batranul-osu.ro/",
-        "telephone": "+40723758663",
+        "telephone": "+40752381933",
         "address": {
             "@type": "PostalAddress",
             "streetAddress": "Strada Carpaților 57-59 (Moara de Lemn)",

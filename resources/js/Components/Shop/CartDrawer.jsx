@@ -66,8 +66,13 @@ function Section({ title, children }) {
 }
 
 function Segmented({ value, onChange, options }) {
+    // three choices stack, so the labels stay big and readable
+    const layout =
+        options.length > 2
+            ? "grid grid-cols-1 gap-2"
+            : "grid grid-flow-col auto-cols-fr gap-2";
     return (
-        <div className="grid grid-flow-col auto-cols-fr gap-2">
+        <div className={layout}>
             {options.map((o) => (
                 <button
                     key={o.value}
@@ -140,6 +145,7 @@ export default function CartDrawer({
     onSubmit,
     captchaRef,
     onCaptcha,
+    title = "Coșul tău",
 }) {
     const [mounted, setMounted] = useState(open);
     const [shown, setShown] = useState(false);
@@ -189,6 +195,17 @@ export default function CartDrawer({
 
     const date = formData.scheduledDate || schedule.minDate;
     const times = schedule.timeOptions(date, formData.deliveryType);
+    // a few fixed days (cozonac deliveries) are shown as big buttons
+    const days = schedule.dayOptions?.(formData.deliveryType) ?? null;
+    const pickDay = (d) => {
+        const keep = schedule
+            .timeOptions(d, formData.deliveryType)
+            .includes(formData.scheduledTime);
+        set({
+            scheduledDate: d,
+            scheduledTime: keep ? formData.scheduledTime : schedule.asapLabel,
+        });
+    };
 
     const submitLabel =
         formData.paymentMethod === "card"
@@ -205,7 +222,7 @@ export default function CartDrawer({
             className="fixed inset-0 z-50"
             role="dialog"
             aria-modal="true"
-            aria-label="Coșul tău"
+            aria-label={title}
         >
             <div
                 className={`absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-300 ${shown ? "opacity-100" : "opacity-0"}`}
@@ -233,9 +250,7 @@ export default function CartDrawer({
                     )}
                     <div className="flex-1">
                         <h3 className="text-lg font-bold leading-tight text-[#194039]">
-                            {step === "cart"
-                                ? "Coșul tău"
-                                : "Finalizează comanda"}
+                            {step === "cart" ? title : "Finalizează comanda"}
                         </h3>
                         <p className="text-xs text-gray-500">
                             {step === "cart"
@@ -647,33 +662,67 @@ export default function CartDrawer({
                             isPickup ? "Când vii după ea?" : "Când o livrăm?"
                         }
                     >
+                        {days && (
+                            <div className="mb-3 space-y-3">
+                                {days.map((group) => (
+                                    <div key={group.title}>
+                                        <p className="mb-1.5 text-sm font-bold text-gray-700">
+                                            {group.title}
+                                        </p>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {group.days.map((d) => {
+                                                const on = date === d.value;
+                                                return (
+                                                    <button
+                                                        key={d.value}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            pickDay(d.value)
+                                                        }
+                                                        aria-pressed={on}
+                                                        className={`rounded-2xl border-2 px-2 py-2.5 text-center transition ${on ? "border-[#194039] bg-[#194039] text-white" : "border-gray-200 bg-white text-gray-800 hover:border-gray-300"}`}
+                                                    >
+                                                        <span
+                                                            className={`block text-xs ${on ? "text-white/80" : "text-gray-500"}`}
+                                                        >
+                                                            {d.weekday}
+                                                        </span>
+                                                        <span className="block text-lg font-bold leading-tight">
+                                                            {d.day}
+                                                        </span>
+                                                        <span
+                                                            className={`block text-xs ${on ? "text-white/80" : "text-gray-500"}`}
+                                                        >
+                                                            {d.month}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         <div className="grid grid-cols-2 gap-2">
-                            <Field label="Ziua">
-                                <input
-                                    type="date"
-                                    className={inputCls}
-                                    value={date}
-                                    min={schedule.minDate}
-                                    max={schedule.maxDate}
-                                    onChange={(e) => {
-                                        const d = e.target.value;
-                                        if (!d) return;
-                                        const keep = schedule
-                                            .timeOptions(
-                                                d,
-                                                formData.deliveryType,
-                                            )
-                                            .includes(formData.scheduledTime);
-                                        set({
-                                            scheduledDate: d,
-                                            scheduledTime: keep
-                                                ? formData.scheduledTime
-                                                : schedule.asapLabel,
-                                        });
-                                    }}
-                                />
-                            </Field>
-                            <Field label="Ora">
+                            {!days && (
+                                <Field label="Ziua">
+                                    <input
+                                        type="date"
+                                        className={inputCls}
+                                        value={date}
+                                        min={schedule.minDate}
+                                        max={schedule.maxDate}
+                                        onChange={(e) =>
+                                            e.target.value &&
+                                            pickDay(e.target.value)
+                                        }
+                                    />
+                                </Field>
+                            )}
+                            <Field
+                                label="Ora"
+                                className={days ? "col-span-2" : ""}
+                            >
                                 <select
                                     className={inputCls}
                                     value={formData.scheduledTime}
@@ -706,28 +755,39 @@ export default function CartDrawer({
                         <Segmented
                             value={formData.paymentMethod}
                             onChange={(v) => set({ paymentMethod: v })}
-                            options={paymentMethods.map((m) =>
-                                m === "card"
-                                    ? {
-                                          value: "card",
-                                          label: "Card online",
-                                          hint: "securizat prin Stripe",
-                                          icon: ICONS.card,
-                                      }
-                                    : {
-                                          value: "cash",
-                                          label: "Cash",
-                                          hint: isPickup
-                                              ? "la ridicare"
-                                              : "la livrare",
-                                          icon: ICONS.cash,
-                                      },
+                            options={paymentMethods.map(
+                                (m) =>
+                                    ({
+                                        card: {
+                                            value: "card",
+                                            label: "Card online",
+                                            hint: "plătești acum",
+                                            icon: ICONS.card,
+                                        },
+                                        card_pos: {
+                                            value: "card_pos",
+                                            label: isPickup
+                                                ? "Card la ridicare"
+                                                : "Card la livrare",
+                                            hint: isPickup
+                                                ? "plătești la noi"
+                                                : "plătești la curier",
+                                            icon: ICONS.card,
+                                        },
+                                        cash: {
+                                            value: "cash",
+                                            label: "Cash",
+                                            hint: isPickup
+                                                ? "la ridicare"
+                                                : "la livrare",
+                                            icon: ICONS.cash,
+                                        },
+                                    })[m],
                             )}
                         />
-                        {!paymentMethods.includes("cash") && (
+                        {paymentMethods.length === 1 && (
                             <p className="mt-2 text-xs text-gray-500">
-                                Pentru plata cash, comanda se face direct la
-                                noi, la {STORE.place}.
+                                Cozonacii se plătesc online, când comanzi.
                             </p>
                         )}
                     </Section>

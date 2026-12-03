@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class CozonacLineupTest extends TestCase
@@ -62,6 +63,7 @@ class CozonacLineupTest extends TestCase
     public function test_the_4_pack_is_ordered_by_slug_at_its_own_price(): void
     {
         Mail::fake();
+        Carbon::setTestNow(Carbon::create(2026, 12, 3, 12, 0, 0, 'Europe/Bucharest'));
         $this->seasonalProduct('cozonac-nuca-ciocolata-2025');
         $this->runLineupMigration();
 

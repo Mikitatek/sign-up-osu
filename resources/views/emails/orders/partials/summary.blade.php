@@ -26,6 +26,6 @@
 </p>
 
 <p>
-    <strong>Plată:</strong> {{ $order->payment_method === 'card' ? 'Card (plătit online)' : 'Numerar' }}<br>
+    <strong>Plată:</strong> {{ $order->paymentLabel() }}<br>
     <strong>Când:</strong> {{ $order->scheduleLabel() }}
 </p>

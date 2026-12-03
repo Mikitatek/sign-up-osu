@@ -110,6 +110,16 @@ class Order extends Model
         };
     }
 
+    /** how the customer pays, as the staff and the customer read it */
+    public function paymentLabel(): string
+    {
+        return match ($this->payment_method) {
+            'card' => 'Card (plătit online)',
+            'card_pos' => $this->isDelivery() ? 'Card la livrare (POS)' : 'Card la ridicare (POS)',
+            default => 'Numerar',
+        };
+    }
+
     public function statusLabel(): string
     {
         if ($this->status === OrderStatus::Completed) {

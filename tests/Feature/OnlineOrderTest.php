@@ -11,6 +11,8 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\RecaptchaVerifier;
+use App\Support\CozonacSchedule;
+use Illuminate\Support\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -58,6 +60,7 @@ class OnlineOrderTest extends TestCase
     protected function tearDown(): void
     {
         ApiRequestor::setHttpClient(null);
+        Carbon::setTestNow();
 
         parent::tearDown();
     }
@@ -136,32 +139,109 @@ class OnlineOrderTest extends TestCase
         $this->assertSame(2, $order->items[0]['quantity']);
     }
 
-    public function test_the_cozonac_page_cart_is_priced_by_slug_with_the_limited_edition_threshold(): void
+    private function cozonac(): Product
     {
-        $this->product([
+        return Product::firstOrCreate(['slug' => 'cozonac-nuca-ciocolata-2025'], [
             'name' => 'Cozonac Artizanal Nucă Învelit în Ciocolată',
-            'slug' => 'cozonac-nuca-ciocolata-2025',
             'category' => 'Ediție limitată',
             'price' => 3990,
+            'is_active' => true,
         ]);
+    }
 
-        // the page sends the slug, no priced option, and its own date/time pick
-        $payload = [
-            'items' => [['product_id' => 'cozonac-nuca-ciocolata-2025', 'option' => '-', 'quantity' => 2]],
+    /** a cozonac order from the cozonac page, as of 3 December */
+    private function cozonacOrder(array $orderData = [], int $quantity = 1): array
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 3, 12, 0, 0, CozonacSchedule::TIMEZONE));
+        $this->cozonac();
+
+        return [
+            'items' => [['product_id' => 'cozonac-nuca-ciocolata-2025', 'option' => '-', 'quantity' => $quantity]],
             'context' => 'editie-limitata',
-            'orderData' => $this->payload($this->product(), [
-                'scheduledDate' => '2026-12-20',
+            'orderData' => array_merge([
+                'name' => 'Ion Popescu',
+                'phone' => '0712345678',
+                'email' => 'ion@example.test',
+                'deliveryType' => 'livrare',
+                'street' => 'Str. Lungă 1',
+                'city' => 'Brașov',
+            ], [
+                'scheduledDate' => '2026-12-22',
                 'scheduledTime' => 'La orice oră',
-            ])['orderData'],
+            ], $orderData),
         ];
+    }
 
-        $this->postJson('/place-cash-order', $payload)->assertOk();
+    public function test_a_cozonac_is_priced_by_slug_and_delivered_free_on_a_delivery_day(): void
+    {
+        $this->postJson('/place-cash-order', $this->cozonacOrder())->assertOk();
 
         $order = Order::sole();
-        $this->assertSame(0, $order->transport_fee);
-        $this->assertSame(7980, $order->total);
-        $this->assertSame('2026-12-20', $order->scheduled_date);
+        $this->assertSame(0, $order->transport_fee); // 39,90 lei, still free
+        $this->assertSame(3990, $order->total);
+        $this->assertSame('2026-12-22', $order->scheduled_date);
         $this->assertSame('La orice oră', $order->scheduled_time);
+    }
+
+    public function test_cozonaci_are_delivered_only_on_the_delivery_days(): void
+    {
+        foreach (['2026-12-20', '2026-12-25', '2026-12-31', 'mâine'] as $date) {
+            $this->postJson('/place-cash-order', $this->cozonacOrder(['scheduledDate' => $date]))
+                ->assertStatus(422)
+                ->assertJsonPath('error', fn ($e) => str_contains($e, '22, 23, 24 și 29, 30 decembrie'));
+        }
+
+        $this->postJson('/place-cash-order', $this->cozonacOrder(['scheduledDate' => '2026-12-29']))->assertOk();
+        $this->assertSame(1, Order::count());
+    }
+
+    public function test_cozonaci_are_ordered_at_least_two_days_ahead(): void
+    {
+        $payload = $this->cozonacOrder();
+        Carbon::setTestNow(Carbon::create(2026, 12, 21, 9, 0, 0, CozonacSchedule::TIMEZONE));
+
+        $this->postJson('/place-cash-order', $payload)->assertStatus(422); // the 22nd is tomorrow
+        $payload['orderData']['scheduledDate'] = '2026-12-23';
+        $this->postJson('/place-cash-order', $payload)->assertOk();
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 29, 9, 0, 0, CozonacSchedule::TIMEZONE));
+        $payload['orderData']['scheduledDate'] = '2026-12-31';
+        $this->postJson('/place-cash-order', $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'Comenzile de cozonaci s-au încheiat pentru anul acesta.');
+    }
+
+    public function test_cozonaci_can_be_picked_up_on_any_day_until_the_30th(): void
+    {
+        $payload = $this->cozonacOrder(['deliveryType' => 'ridicare', 'street' => null, 'city' => null, 'scheduledDate' => '2026-12-18']);
+        $this->postJson('/place-cash-order', $payload)->assertOk();
+
+        $payload['orderData']['scheduledDate'] = '2026-12-31';
+        $this->postJson('/place-cash-order', $payload)->assertStatus(422);
+    }
+
+    public function test_cozonaci_and_kurtos_are_separate_orders(): void
+    {
+        $payload = $this->cozonacOrder();
+        $kurtos = $this->product(['slug' => 'kurtos-nuca', 'name' => 'Kurtos Nucă']);
+        $payload['items'][] = ['product_id' => (string) $kurtos->id, 'option' => '-', 'quantity' => 1];
+
+        $this->postJson('/place-cash-order', $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('error', fn ($e) => str_contains($e, 'Cozonacii se comandă separat'));
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_an_order_can_be_paid_by_card_at_the_door(): void
+    {
+        $this->postJson('/place-cash-order', $this->payload($this->product(), ['paymentMethod' => 'card_pos']))->assertOk();
+
+        $order = Order::sole();
+        $this->assertSame('card_pos', $order->payment_method);
+        $this->assertSame('Card la livrare (POS)', $order->paymentLabel());
+
+        $this->postJson('/place-cash-order', $this->payload($this->product(['slug' => 'k2']), ['paymentMethod' => 'bitcoin']))
+            ->assertStatus(422);
     }
 
     public function test_a_cash_order_emails_the_restaurant_and_the_customer(): void

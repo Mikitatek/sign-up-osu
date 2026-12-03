@@ -13,4 +13,4 @@
 
 @include('emails.orders.partials.summary')
 
-<p>Pentru orice întrebare, ne găsești la 0723 758 663.</p>
+<p>Pentru orice întrebare, ne găsești la 0752 381 933.</p>

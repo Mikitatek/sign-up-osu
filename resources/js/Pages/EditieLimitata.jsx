@@ -21,92 +21,18 @@ import {
     Snowfall,
     lei,
 } from "@/Components/Shop/ui";
-
-const COZONAC_PRODUCTS = [
-    {
-        id: "cozonac-nuca-ciocolata-2025",
-        name: "Cozonac Artizanal Nucă Învelit în Ciocolată",
-        label: "Nucă",
-        title: "Cozonac cu nucă",
-        tagline:
-            "Clasicul de la bunica: miez generos de nucă, sub o crustă de ciocolată.",
-        description:
-            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, nucă, rom și lămâie, ciocolată cu lapte amăruie, nucă, cacao, soia.",
-        image: "/img/cozonac-nuca.webp",
-        accent: "bg-amber-700",
-        basePrice: 3990,
-        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-        gramaj: "750 g",
-    },
-    {
-        id: "cozonac-mac-2026",
-        name: "Cozonac Artizanal cu Mac Învelit în Ciocolată",
-        label: "Mac",
-        title: "Cozonac cu mac",
-        tagline:
-            "Spirală densă de mac, cu vanilie și coajă de lămâie, învelit în ciocolată.",
-        description:
-            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, mac, ciocolată cu lapte amăruie.",
-        image: "/img/cozonac-mac.webp",
-        accent: "bg-slate-800",
-        basePrice: 3990,
-        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-        gramaj: "750 g",
-    },
-    {
-        id: "cozonac-ciocolata-merisoare-2025",
-        name: "Cozonac Artizanal Ciocolată cu Merișoare Învelit în Ciocolată Duo",
-        label: "Ciocolată cu merișoare",
-        title: "Cozonac cu ciocolată și merișoare",
-        tagline:
-            "Cremă de ciocolată cu merișoare acrișoare, învelit în ciocolată duo.",
-        description:
-            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, ciocolată cu lapte amăruie, ciocolată albă, cremă de ciocolată, merișoare.",
-        image: "/img/cozonac-merisoare.webp",
-        accent: "bg-red-700",
-        basePrice: 3990,
-        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-        gramaj: "750 g",
-    },
-    {
-        id: "cozonac-kinder-bueno-2026",
-        name: "Cozonac Artizanal Kinder Bueno cu Cereale Învelit în Ciocolată",
-        label: "Kinder Bueno cu cereale",
-        title: "Cozonac Kinder Bueno cu cereale",
-        tagline:
-            "Cremă Kinder Bueno și cereale crocante: preferatul celor mici (și nu numai).",
-        description:
-            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, cremă Kinder Bueno, cereale cu ciocolată, ciocolată cu lapte.",
-        image: "/img/cozonac-bueno.webp",
-        accent: "bg-[#7a4527]",
-        basePrice: 3990,
-        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-        gramaj: "750 g",
-    },
-];
-
-// ----- Pachetul de 4 (unul din fiecare), cu discount -----
-const BUNDLE_PRODUCT = {
-    id: "cozonac-bundle-4x-2026",
-    name: "Pachet Cozonaci: 4 Bucăți (unul din fiecare)",
-    label: "Pachetul de 4",
-    title: "Pachetul cu toți 4 cozonacii",
-    tagline:
-        "Câte unul din fiecare: nucă, mac, ciocolată cu merișoare și Kinder Bueno cu cereale.",
-    description:
-        "4 cozonaci artizanali de 750 g, toți înveliți în ciocolată. Perfect pentru masa de sărbători sau ca un cadou.",
-    image: "/img/cozonaci-pachet.webp",
-    isBundle: true,
-    accent: "bg-red-600",
-    basePrice: 11990, // charged at checkout (the server's price wins)
-    originalPrice: 15960, // 4 × 39,90 lei, for the strike-through
-    weights: [{ label: "4 × 750 g", key: "4x750g", priceDelta: 0 }],
-    gramaj: "4 × 750 g",
-};
-
-const SELLABLE_IDS = new Set(
-    [...COZONAC_PRODUCTS, BUNDLE_PRODUCT].map((p) => p.id),
-);
+import {
+    BUNDLE_PRODUCT,
+    COZONAC_CART_KEY,
+    COZONAC_PRODUCTS,
+    DELIVERY_DAYS,
+    DELIVERY_DAYS_TEXT,
+    KURTOS_CART_KEY,
+    SELLABLE_IDS,
+    WEEKDAYS,
+    cozonacSchedule,
+    groupedDays,
+} from "@/Components/Shop/cozonaci";
 
 const DELIVERY_CITIES =
     "Brașov, Ghimbav, Cristian, Sânpetru, Stupini și Hărman";
@@ -153,14 +79,10 @@ function BundleArt({ className = "" }) {
     );
 }
 
-const CART_KEY = "osu_cart_cozonaci";
+const CART_KEY = COZONAC_CART_KEY;
 const ASAP = "La orice oră";
-const FREE_DELIVERY_FROM = 6000;
-const TRANSPORT_FEE = 1800;
 
 const pad = (n) => String(n).padStart(2, "0");
-const localDate = (d) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 function slots(fromHour, toHour) {
     const out = [];
@@ -170,21 +92,20 @@ function slots(fromHour, toHour) {
 }
 
 export default function EditieLimitata() {
-    // --- Date limits: only 2+ days ahead, until 24 Dec of the current year ---
+    // Delivery only on a few fixed days; pickup any day until 30 December.
+    // Either way, at least 2 days ahead: the cozonaci are baked to order.
     const today = new Date();
-    const minOrderDateObj = new Date(today);
-    minOrderDateObj.setDate(minOrderDateObj.getDate() + 2);
-    const maxOrderDateObj = new Date(today.getFullYear(), 11, 24, 23, 59, 59);
-    const minOrderDate = localDate(minOrderDateObj);
-    const maxOrderDate = localDate(maxOrderDateObj);
-
-    // the last day an order can still be delivered by Christmas Eve
-    const lastOrderDateObj = new Date(maxOrderDateObj);
-    lastOrderDateObj.setDate(lastOrderDateObj.getDate() - 2);
-    const canStillOrder = today <= lastOrderDateObj;
+    const schedule = cozonacSchedule(today);
+    const minOrderDate = schedule.earliest;
+    const maxOrderDate = schedule.lastDay;
+    const deliveryDates = schedule.deliveryDays.map((d) => d.value);
+    const canStillOrder = schedule.open;
+    const canDeliver = deliveryDates.length > 0;
     const daysToChristmas = daysUntilChristmas(today);
+    const fmt = (d) => d.split("-").reverse().join(".");
 
     const [cartItems, setCartItems] = useState([]);
+    const [kurtosCount, setKurtosCount] = useState(0);
     const [isCartOpen, setIsCartOpen] = useState(false);
 
     const [selectedProduct, setSelectedProduct] = useState(null);
@@ -204,10 +125,10 @@ export default function EditieLimitata() {
         floor: "",
         city: "",
         ...rememberedContact(),
-        deliveryType: "livrare",
+        deliveryType: canDeliver ? "livrare" : "ridicare",
         paymentMethod: "card",
         notes: "",
-        scheduledDate: minOrderDate,
+        scheduledDate: deliveryDates[0] ?? minOrderDate,
         scheduledTime: ASAP,
     }));
     const [checkoutError, setCheckoutError] = useState("");
@@ -238,15 +159,57 @@ export default function EditieLimitata() {
                         const p = [...COZONAC_PRODUCTS, BUNDLE_PRODUCT].find(
                             (x) => x.id === i.id,
                         );
-                        return { ...i, price: p.basePrice, image: p.image };
+                        return {
+                            ...i,
+                            name: p.name,
+                            price: p.basePrice,
+                            image: p.image,
+                        };
                     }),
             );
     }, []);
     useEffect(() => {
         localStorage.setItem(CART_KEY, JSON.stringify(cartItems));
     }, [cartItems]);
+    useEffect(() => {
+        const kurtos = JSON.parse(
+            localStorage.getItem(KURTOS_CART_KEY) || "[]",
+        );
+        setKurtosCount(kurtos.reduce((n, i) => n + (i.qty || 0), 0));
+    }, []);
 
     useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+    // a delivery can only be on one of the delivery days
+    useEffect(() => {
+        if (
+            formData.deliveryType === "livrare" &&
+            !deliveryDates.includes(formData.scheduledDate)
+        ) {
+            setFormData((f) => ({
+                ...f,
+                scheduledDate: deliveryDates[0] ?? minOrderDate,
+            }));
+        }
+    }, [formData.deliveryType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // "Comandă" on the home page lands here with ?adauga=<slug>
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const slug = params.get("adauga");
+        const product = [...COZONAC_PRODUCTS, BUNDLE_PRODUCT].find(
+            (p) => p.id === slug,
+        );
+        if (params.has("adauga") || params.has("cos")) {
+            window.history.replaceState(null, "", window.location.pathname);
+        }
+        if (product) {
+            addProductToCart(product, null, { quiet: true });
+            setIsCartOpen(true);
+        } else if (params.has("cos")) {
+            setIsCartOpen(true);
+        }
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         const block = selectedProduct !== null || isCartOpen;
@@ -275,7 +238,7 @@ export default function EditieLimitata() {
         }, 300);
     };
 
-    const addProductToCart = (product, weightKey) => {
+    const addProductToCart = (product, weightKey, { quiet = false } = {}) => {
         const weight =
             product.weights?.find((w) => w.key === weightKey) ??
             product.weights?.[0];
@@ -303,6 +266,7 @@ export default function EditieLimitata() {
             ];
         });
 
+        if (quiet) return;
         clearTimeout(toastTimer.current);
         setAddedToast(product.title);
         toastTimer.current = setTimeout(() => setAddedToast(null), 3500);
@@ -335,8 +299,7 @@ export default function EditieLimitata() {
     // ----- totals (a preview; the server recomputes them) -----
     const subtotal = cartItems.reduce((sum, i) => sum + i.price * i.qty, 0);
     const isPickup = formData.deliveryType === "ridicare";
-    const transportFee =
-        isPickup || subtotal >= FREE_DELIVERY_FROM ? 0 : TRANSPORT_FEE;
+    const transportFee = 0; // livrarea cozonacilor e gratuită
     const total = subtotal + transportFee;
     const totalItemCount = cartItems.reduce((s, i) => s + i.qty, 0);
 
@@ -348,9 +311,18 @@ export default function EditieLimitata() {
             return;
         }
         const date = formData.scheduledDate || minOrderDate;
+        if (
+            formData.deliveryType === "livrare" &&
+            !deliveryDates.includes(date)
+        ) {
+            setCheckoutError(
+                `Livrăm cozonacii doar pe ${DELIVERY_DAYS_TEXT}. Alege una dintre zilele de mai sus.`,
+            );
+            return;
+        }
         if (date < minOrderDate || date > maxOrderDate) {
             setCheckoutError(
-                `Poți alege o zi între ${minOrderDate.split("-").reverse().join(".")} și ${maxOrderDate.split("-").reverse().join(".")}.`,
+                `Poți veni după cozonaci în orice zi între ${fmt(minOrderDate)} și ${fmt(maxOrderDate)}.`,
             );
             return;
         }
@@ -424,26 +396,37 @@ export default function EditieLimitata() {
             setIsCartOpen={openCart}
         >
             <main className="max-w-6xl mx-auto py-10 md:px-6 pt-[120px] md:pt-[130px]">
-                <div className="flex items-center my-4 px-4 md:px-0">
+                {/* what is ordered here, and where the rest is */}
+                <div className="mx-4 mb-4 flex flex-col gap-3 rounded-2xl bg-[#fdecea] p-3 ring-1 ring-[#f6c6c1] sm:flex-row sm:items-center md:mx-0">
+                    <div className="flex flex-1 items-center gap-3">
+                        <img
+                            src="/img/cozonaci-pachet.webp"
+                            alt=""
+                            className="h-12 w-12 shrink-0 object-contain"
+                        />
+                        <p className="text-sm leading-snug text-gray-700 md:text-base">
+                            <strong className="block text-[#c22d22]">
+                                Aici comanzi cozonaci de Crăciun
+                            </strong>
+                            Se livrează doar pe {DELIVERY_DAYS_TEXT}.
+                            {kurtosCount > 0 && (
+                                <span className="mt-1 block text-xs text-gray-500">
+                                    Kurtosii și langoșii din celălalt coș rămân
+                                    acolo, se comandă separat.
+                                </span>
+                            )}
+                        </p>
+                    </div>
                     <Link
-                        href="/magazin"
-                        className="flex items-center text-emerald-800 hover:text-emerald-600 focus:outline-none"
+                        href="/magazin#meniu"
+                        className="flex items-center justify-center gap-2 rounded-full bg-[#194039] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#245a50]"
                     >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className="h-6 w-6 mr-1"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M15 19l-7-7 7-7"
-                            />
-                        </svg>
-                        <span className="text-lg">Înapoi la Magazin</span>
+                        Vrei kurtos sau langoși? Meniul zilnic
+                        <Icon
+                            d={ICONS.arrow}
+                            className="h-4 w-4"
+                            strokeWidth={2}
+                        />
                     </Link>
                 </div>
 
@@ -516,13 +499,11 @@ export default function EditieLimitata() {
                                         🎄 Crăciun fericit!
                                     </span>
                                 )}
-                                {canStillOrder && (
-                                    <span className="rounded-full bg-[#ffcf7a] px-3 py-1.5 text-[#194039]">
-                                        Comandă până pe{" "}
-                                        {lastOrderDateObj.getDate()} decembrie
-                                        pentru livrare până în Ajun
-                                    </span>
-                                )}
+                                <span className="rounded-full bg-[#ffcf7a] px-3 py-1.5 text-[#194039]">
+                                    {canStillOrder
+                                        ? `🚚 Livrare gratuită pe ${DELIVERY_DAYS_TEXT}`
+                                        : "Comenzile de cozonaci s-au încheiat pentru anul acesta"}
+                                </span>
                             </div>
                         )}
                     </div>
@@ -600,42 +581,94 @@ export default function EditieLimitata() {
                     />
                 </section>
 
-                {/* ---------------- INFO STRIP ---------------- */}
-                <section className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 px-4 md:px-0">
-                    {[
-                        {
-                            icon: ICONS.truck,
-                            title: "Livrare sau ridicare",
-                            text: `Livrăm în ${DELIVERY_CITIES}, sau îi iei de la noi: ${STORE.place}, ${STORE.street}.`,
-                        },
-                        {
-                            icon: ICONS.gift,
-                            title: "Transport gratuit peste 60 lei",
-                            text: "Sub 60 lei, transportul e 18 lei. Doi cozonaci și ai scăpat de el.",
-                        },
-                        {
-                            icon: ICONS.calendar,
-                            title: "Tu alegi ziua",
-                            text: "Programezi livrarea cu cel puțin 2 zile înainte, până pe 24 decembrie.",
-                        },
-                    ].map((b) => (
-                        <div
-                            key={b.title}
-                            className="flex items-start gap-3 rounded-2xl bg-[#fbf5ea] p-4 ring-1 ring-[#eadfc9]"
-                        >
-                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#194039] text-[#fbf5ea]">
-                                <Icon d={b.icon} className="w-6 h-6" />
-                            </span>
-                            <div>
-                                <p className="font-bold text-[#194039]">
-                                    {b.title}
+                {/* ---------------- WHEN ---------------- */}
+                <section id="zile" className="mt-8 px-4 md:px-0 scroll-mt-32">
+                    <div className="rounded-3xl bg-[#fbf5ea] p-5 ring-1 ring-[#eadfc9] md:p-8">
+                        <h2 className="text-center text-2xl font-bold text-[#194039] md:text-3xl">
+                            Când primești cozonacii
+                        </h2>
+                        <p className="mx-auto mt-2 max-w-2xl text-center text-gray-700 md:text-lg">
+                            <strong>Livrarea e gratuită</strong>, dar o facem
+                            doar în zilele de mai jos. Comanzi cu cel puțin 2
+                            zile înainte și alegi ziua în coș.
+                        </p>
+
+                        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                            {["Înainte de Crăciun", "Înainte de Revelion"].map(
+                                (group) => (
+                                    <div
+                                        key={group}
+                                        className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-[#eadfc9]"
+                                    >
+                                        <p className="flex items-center gap-2 font-bold text-[#194039]">
+                                            <Icon
+                                                d={ICONS.truck}
+                                                className="h-5 w-5 text-[#f24738]"
+                                            />
+                                            Livrare {group.toLowerCase()}
+                                        </p>
+                                        <div className="mt-3 flex gap-2">
+                                            {DELIVERY_DAYS.filter(
+                                                (d) => d.group === group,
+                                            ).map((d) => {
+                                                const value = `${today.getFullYear()}-12-${d.day}`;
+                                                const ok =
+                                                    deliveryDates.includes(
+                                                        value,
+                                                    );
+                                                const date = new Date(
+                                                    today.getFullYear(),
+                                                    d.month,
+                                                    d.day,
+                                                );
+                                                return (
+                                                    <div
+                                                        key={d.day}
+                                                        className={`flex-1 rounded-xl px-2 py-2 text-center ${ok ? "bg-[#194039] text-white" : "bg-gray-100 text-gray-400 line-through"}`}
+                                                    >
+                                                        <span className="block text-xs">
+                                                            {
+                                                                WEEKDAYS[
+                                                                    date.getDay()
+                                                                ]
+                                                            }
+                                                        </span>
+                                                        <span className="block text-2xl font-bold leading-tight">
+                                                            {d.day}
+                                                        </span>
+                                                        <span className="block text-xs">
+                                                            dec.
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ),
+                            )}
+                            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-[#eadfc9]">
+                                <p className="flex items-center gap-2 font-bold text-[#194039]">
+                                    <Icon
+                                        d={ICONS.store}
+                                        className="h-5 w-5 text-[#f24738]"
+                                    />
+                                    Sau vii tu după ei
                                 </p>
-                                <p className="text-sm text-gray-600">
-                                    {b.text}
+                                <p className="mt-3 text-sm text-gray-700">
+                                    <strong>{STORE.place}</strong>
+                                    <br />
+                                    {STORE.street}, {STORE.city}
+                                    <br />
+                                    în orice zi până pe 30 decembrie,
+                                    <br />
+                                    între {STORE.hours}
                                 </p>
                             </div>
                         </div>
-                    ))}
+                        <p className="mt-4 text-center text-sm text-gray-500">
+                            Livrăm în {DELIVERY_CITIES}.
+                        </p>
+                    </div>
                 </section>
 
                 {/* ---------------- THE FOUR ---------------- */}
@@ -906,7 +939,7 @@ export default function EditieLimitata() {
                 subtotal={subtotal}
                 transportFee={transportFee}
                 total={total}
-                freeDeliveryFrom={FREE_DELIVERY_FROM}
+                title="Coșul de cozonaci"
                 formData={formData}
                 setFormData={setFormData}
                 allowPickup
@@ -916,7 +949,13 @@ export default function EditieLimitata() {
                     maxDate: maxOrderDate,
                     asapLabel: ASAP,
                     timeOptions,
-                    hint: `Cozonacii se comandă cu cel puțin 2 zile înainte, cel târziu pentru ${maxOrderDateObj.getDate()} decembrie.`,
+                    dayOptions: (type) =>
+                        type === "livrare"
+                            ? groupedDays(schedule.deliveryDays)
+                            : null,
+                    hint: isPickup
+                        ? `Vii după ei la ${STORE.place}, ${STORE.street}, în orice zi până pe 30 decembrie, între ${STORE.hours}.`
+                        : `Livrarea e gratuită. Livrăm doar pe ${DELIVERY_DAYS_TEXT}.`,
                 }}
                 notice={
                     canStillOrder

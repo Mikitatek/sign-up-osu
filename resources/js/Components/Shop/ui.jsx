@@ -6,8 +6,8 @@ export const STORE = {
     place: "Moara de Lemn",
     street: "Str. Carpaților 57-59",
     city: "Brașov",
-    phone: "0723 758 663",
-    phoneHref: "tel:+40723758663",
+    phone: "0752 381 933",
+    phoneHref: "tel:+40752381933",
     hours: "08:00 – 04:00",
     opensAt: 8,
     closesAt: 4, // the next morning

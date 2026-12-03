@@ -76,8 +76,8 @@ export default function Footer() {
                         <a href="mailto:batranul-osu@gmail.com">
                             <li className="mb-2">batranul-osu@gmail.com</li>
                         </a>
-                        <a href="tel:+40723758663">
-                            <li className="mb-2">0723 758 663</li>
+                        <a href="tel:+40752381933">
+                            <li className="mb-2">0752 381 933</li>
                         </a>
                     </ul>
                 </div>
