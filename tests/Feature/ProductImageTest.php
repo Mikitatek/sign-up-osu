@@ -15,14 +15,14 @@ class ProductImageTest extends TestCase
     use RefreshDatabase;
 
     /** a white canvas with one red block, like a product shot with lots of margin */
-    private function photo(int $w, int $h, array $block, bool $transparent = false): string
+    private function photo(int $w, int $h, array $block, bool $transparent = false, int $backdrop = 255): string
     {
         $img = imagecreatetruecolor($w, $h);
         if ($transparent) {
             imagesavealpha($img, true);
             imagefill($img, 0, 0, imagecolorallocatealpha($img, 0, 0, 0, 127));
         } else {
-            imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
+            imagefill($img, 0, 0, imagecolorallocate($img, $backdrop, $backdrop, $backdrop));
         }
         [$x, $y, $bw, $bh] = $block;
         imagefilledrectangle($img, $x, $y, $x + $bw - 1, $y + $bh - 1, imagecolorallocate($img, 200, 30, 30));
@@ -51,6 +51,16 @@ class ProductImageTest extends TestCase
         }
 
         return [min($xs), min($ys), max($xs), max($ys)];
+    }
+
+    public function test_a_product_on_a_light_grey_backdrop_is_framed_like_one_on_white(): void
+    {
+        $grey = ProductImage::normalize($this->photo(1200, 675, [100, 80, 150, 300], backdrop: 232));
+        $white = ProductImage::normalize($this->photo(1200, 675, [100, 80, 150, 300]));
+
+        $this->assertEqualsWithDelta($this->redBox($white), $this->redBox($grey), 4);
+        $corner = imagecolorat(imagecreatefromstring($grey), 5, 5);
+        $this->assertGreaterThanOrEqual(250, $corner & 0xFF);
     }
 
     public function test_a_small_product_in_a_wide_frame_is_centred_at_the_shared_size(): void

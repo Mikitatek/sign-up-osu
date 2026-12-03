@@ -5,8 +5,9 @@ namespace App\Support;
 /**
  * Product photos come from Stripe, Wolt and dashboard uploads in every shape:
  * square studio shots, wide 16:9 frames with a small product in the middle,
- * transparent cut-outs. The shop shows them all in the same square tile, so
- * each one is reframed the same way: the white (or transparent) margin is
+ * transparent cut-outs, studio shots on light grey. The shop shows them all
+ * in the same square tile, so each one is reframed the same way: a light grey
+ * backdrop is brought up to white, the white (or transparent) margin is
  * trimmed, and the product is centred on a white square with its longer side
  * filling a fixed share of it. Every product then looks the same size.
  */
@@ -44,6 +45,8 @@ final class ProductImage
         imagecopy($flat, $src, 0, 0, 0, 0, $w, $h);
         imagedestroy($src);
 
+        self::whitenBackdrop($flat, $w, $h);
+
         [$x0, $y0, $x1, $y1] = self::subjectBox($flat, $w, $h) ?? [0, 0, $w - 1, $h - 1];
         $sw = $x1 - $x0 + 1;
         $sh = $y1 - $y0 + 1;
@@ -66,6 +69,69 @@ final class ProductImage
         imagedestroy($out);
 
         return ob_get_clean() ?: null;
+    }
+
+    /**
+     * A studio shot on a plain light grey backdrop gets its levels stretched
+     * so the backdrop turns white: each channel is scaled by 255 / backdrop.
+     * (The white point sits a little under the backdrop, for its vignette.)
+     * The product brightens by the same few percent and keeps its shadow.
+     * Photos already on white, or on a busy or dark background, are left as
+     * they are.
+     */
+    private static function whitenBackdrop(\GdImage $img, int $w, int $h): void
+    {
+        $border = [];
+        $step = max(1, intdiv($w + $h, 400));
+        for ($x = 0; $x < $w; $x += $step) {
+            $border[] = imagecolorat($img, $x, 0);
+            $border[] = imagecolorat($img, $x, $h - 1);
+        }
+        for ($y = 0; $y < $h; $y += $step) {
+            $border[] = imagecolorat($img, 0, $y);
+            $border[] = imagecolorat($img, $w - 1, $y);
+        }
+
+        $bg = [];
+        foreach ([16, 8, 0] as $i => $shift) {
+            $values = array_map(fn ($c) => ($c >> $shift) & 0xFF, $border);
+            sort($values);
+            $bg[$i] = $values[intdiv(count($values), 2)];
+        }
+
+        if (min($bg) < 200 || min($bg) >= 250) {
+            return;
+        }
+
+        $close = 0;
+        foreach ($border as $c) {
+            if (abs((($c >> 16) & 0xFF) - $bg[0]) <= 12
+                && abs((($c >> 8) & 0xFF) - $bg[1]) <= 12
+                && abs(($c & 0xFF) - $bg[2]) <= 12) {
+                $close++;
+            }
+        }
+        if ($close < 0.8 * count($border)) {
+            return;
+        }
+
+        $lut = [];
+        foreach ($bg as $i => $level) {
+            for ($v = 0; $v < 256; $v++) {
+                // a little under the backdrop, so its darker corners go white too
+                $lut[$i][$v] = min(255, (int) round($v * 255 / ($level - 8)));
+            }
+        }
+
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $c = imagecolorat($img, $x, $y);
+                imagesetpixel($img, $x, $y,
+                    ($lut[0][($c >> 16) & 0xFF] << 16)
+                    | ($lut[1][($c >> 8) & 0xFF] << 8)
+                    | $lut[2][$c & 0xFF]);
+            }
+        }
     }
 
     /**
