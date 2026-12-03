@@ -42,7 +42,7 @@ class CozonacLineupTest extends TestCase
 
         $active = Product::where('is_active', true)->orderBy('sort_order')->pluck('price', 'slug')->all();
         $this->assertSame([
-            'cozonac-bundle-4x-2026' => 13990,
+            'cozonac-bundle-4x-2026' => 11990,
             'cozonac-nuca-ciocolata-2025' => 3990,
             'cozonac-mac-2026' => 3990,
             'cozonac-ciocolata-merisoare-2025' => 3990,
@@ -85,6 +85,6 @@ class CozonacLineupTest extends TestCase
 
         $order = Order::sole();
         $this->assertSame(0, $order->transport_fee);
-        $this->assertSame(13990 + 3990, $order->total);
+        $this->assertSame(11990 + 3990, $order->total);
     }
 }

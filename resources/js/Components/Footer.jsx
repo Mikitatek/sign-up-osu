@@ -69,8 +69,10 @@ export default function Footer() {
                 <div>
                     <h3 className="text-white font-semibold mb-4">Contact</h3>
                     <ul>
-                        <li className="mb-2">Str. Egretei Nr.1, Brașov</li>
-                        <li className="mb-2">L-D: 10:00–24:00</li>
+                        <li className="mb-2">
+                            Moara de Lemn, Str. Carpaților 57-59, Brașov
+                        </li>
+                        <li className="mb-2">Zilnic: 08:00–04:00</li>
                         <a href="mailto:batranul-osu@gmail.com">
                             <li className="mb-2">batranul-osu@gmail.com</li>
                         </a>

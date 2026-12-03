@@ -47,8 +47,8 @@ class ProductSeeder extends Seeder
                 'slug' => 'cozonac-bundle-4x-2026',
                 'name' => 'Pachet Cozonaci: 4 Bucăți (unul din fiecare)',
                 'description' => 'Pachet cu 4 cozonaci artizanali (750 g fiecare): nucă, mac, ciocolată cu merișoare și Kinder Bueno cu cereale.',
-                'image' => '/img/cozonaci-craciun.webp',
-                'price' => 13990,
+                'image' => '/img/cozonaci-pachet.webp',
+                'price' => 11990,
             ],
         ];
 

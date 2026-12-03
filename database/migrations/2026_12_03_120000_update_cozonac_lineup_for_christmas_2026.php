@@ -101,8 +101,8 @@ return new class extends Migration
                 'name' => 'Pachet Cozonaci: 4 Bucăți (unul din fiecare)',
                 'description' => 'Pachet cu 4 cozonaci artizanali (750 g fiecare): nucă, mac, ciocolată cu merișoare și Kinder Bueno cu cereale.',
                 'gramaj' => '4 × 750 g',
-                'image' => '/img/cozonaci-craciun.webp',
-                'price' => 13990,
+                'image' => '/img/cozonaci-pachet.webp',
+                'price' => 11990,
                 'sort_order' => 0,
             ],
         ];

@@ -520,7 +520,8 @@ export default function ValNutritionale({
                         rețetelor și pot varia în funcție de porție și de
                         furnizori. Pentru informații exacte și actualizate
                         privind alergenii, întreabă personalul la punctul de
-                        lucru (Str. Egretei nr. 1, Brașov) sau scrie-ne la{" "}
+                        lucru (Moara de Lemn, Str. Carpaților 57-59, Brașov) sau
+                        scrie-ne la{" "}
                         <a
                             href="mailto:batranul-osu@gmail.com"
                             className="font-medium underline"

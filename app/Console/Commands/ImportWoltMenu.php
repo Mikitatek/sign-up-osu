@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Product;
+use App\Support\ProductImage;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -265,7 +266,7 @@ class ImportWoltMenu extends Command
             return null;
         }
 
-        return '/'.self::IMAGE_DIR.'/wolt-'.sha1($url).'.jpg';
+        return '/'.self::IMAGE_DIR.'/wolt-'.sha1($url).'.webp';
     }
 
     /**
@@ -293,7 +294,14 @@ class ImportWoltMenu extends Command
 
                 return null;
             }
-            file_put_contents($abs, $res->body());
+            // reframed like the rest of the catalogue, so it shows at the same size
+            $normalized = ProductImage::normalize($res->body());
+            if ($normalized === null) {
+                $this->warn("  imagine ilizibilă ({$url})");
+
+                return null;
+            }
+            file_put_contents($abs, $normalized);
         } catch (\Throwable $e) {
             $this->warn("  imagine eșuată ({$url}): {$e->getMessage()}");
 

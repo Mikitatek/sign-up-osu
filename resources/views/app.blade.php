@@ -50,15 +50,9 @@
         "telephone": "+40723758663",
         "address": {
             "@type": "PostalAddress",
-            "streetAddress": "Strada Egretei nr.1",
+            "streetAddress": "Strada Carpaților 57-59 (Moara de Lemn)",
             "addressLocality": "Brașov",
-            "postalCode": "500461",
             "addressCountry": "RO"
-        },
-        "geo": {
-            "@type": "GeoCoordinates",
-            "latitude": "45.657973",
-            "longitude": "25.601198"
         },
         "openingHoursSpecification": {
             "@type": "OpeningHoursSpecification",
@@ -71,8 +65,8 @@
             "Saturday",
             "Sunday"
             ],
-            "opens": "10:00",
-            "closes": "23:59"
+            "opens": "08:00",
+            "closes": "04:00"
         }
         }
         </script>

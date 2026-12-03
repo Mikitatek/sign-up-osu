@@ -23,7 +23,10 @@ export default function Confidentialitate() {
                     Sediu social: Municipiul Brașov, Str. Carpaților nr. 93, bl.
                     17, ap. 65, jud. Brașov
                 </li>
-                <li>Punct de lucru: Str. Egretei nr. 1, Brașov</li>
+                <li>
+                    Punct de lucru: Moara de Lemn, Str. Carpaților 57-59,
+                    Brașov
+                </li>
                 <li>
                     E-mail:{" "}
                     <a href="mailto:batranul-osu@gmail.com">

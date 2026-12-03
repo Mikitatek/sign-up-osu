@@ -1,13 +1,27 @@
 // resources/js/Pages/EditieLimitata.jsx — Cozonacii lui Oșu de Crăciun
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { loadStripe } from "@stripe/stripe-js";
-import emailjs from "@emailjs/browser";
-import ReCAPTCHA from "react-google-recaptcha";
 import SiteLayout from "@/Layouts/SiteLayout";
 import { Link } from "@inertiajs/react";
+import CartDrawer, { rememberedContact } from "@/Components/Shop/CartDrawer";
+import VisitAndContact from "@/Components/Shop/VisitAndContact";
+import {
+    AddedToast,
+    FolkBand,
+    FolkStar,
+    ICONS,
+    Icon,
+    STORE,
+    Snowfall,
+    lei,
+} from "@/Components/Shop/ui";
 
-// ----- Cozonacii de Crăciun 2026 -----
-// `id` is the product slug the server prices the order by.
 const COZONAC_PRODUCTS = [
     {
         id: "cozonac-nuca-ciocolata-2025",
@@ -81,10 +95,10 @@ const BUNDLE_PRODUCT = {
         "Câte unul din fiecare: nucă, mac, ciocolată cu merișoare și Kinder Bueno cu cereale.",
     description:
         "4 cozonaci artizanali de 750 g, toți înveliți în ciocolată. Perfect pentru masa de sărbători sau ca un cadou.",
-    image: "/img/cozonaci-craciun.webp",
+    image: "/img/cozonaci-pachet.webp",
     isBundle: true,
     accent: "bg-red-600",
-    basePrice: 13990, // charged at checkout (the server's price wins)
+    basePrice: 11990, // charged at checkout (the server's price wins)
     originalPrice: 15960, // 4 × 39,90 lei, for the strike-through
     weights: [{ label: "4 × 750 g", key: "4x750g", priceDelta: 0 }],
     gramaj: "4 × 750 g",
@@ -96,8 +110,6 @@ const SELLABLE_IDS = new Set(
 
 const DELIVERY_CITIES =
     "Brașov, Ghimbav, Cristian, Sânpetru, Stupini și Hărman";
-
-const lei = (bani) => `${(bani / 100).toFixed(2).replace(".", ",")} lei`;
 
 // Romanian: "5 zile", but "20 de zile"
 const zile = (n) => `${n}${n % 100 >= 20 || n % 100 === 0 ? " de" : ""} zile`;
@@ -115,83 +127,6 @@ function scrollToId(id) {
     window.scrollTo({ top, behavior: "smooth" });
 }
 
-/* ---------------- Small decorative pieces ---------------- */
-
-// A cross-stitch band, like the trim on the flyer.
-function FolkBand({ id, className = "" }) {
-    return (
-        <svg
-            aria-hidden="true"
-            className={`block w-full h-[18px] ${className}`}
-        >
-            <defs>
-                <pattern
-                    id={id}
-                    width="32"
-                    height="18"
-                    patternUnits="userSpaceOnUse"
-                >
-                    <path
-                        d="M16 2l7 7-7 7-7-7z"
-                        fill="none"
-                        stroke="#f6ead2"
-                        strokeWidth="1.5"
-                    />
-                    <path d="M16 6.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="#f24738" />
-                    <circle cx="0" cy="9" r="1.6" fill="#f6ead2" />
-                    <circle cx="32" cy="9" r="1.6" fill="#f6ead2" />
-                </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill={`url(#${id})`} />
-        </svg>
-    );
-}
-
-function FolkStar({ className = "", style }) {
-    return (
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className={className}
-            style={style}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-        >
-            <path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19" />
-            <path d="M12 8l4 4-4 4-4-4z" fill="currentColor" stroke="none" />
-        </svg>
-    );
-}
-
-function Icon({ d, className = "w-6 h-6" }) {
-    return (
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className={className}
-        >
-            <path d={d} />
-        </svg>
-    );
-}
-
-const ICONS = {
-    truck: "M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12",
-    gift: "M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z",
-    calendar:
-        "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5",
-    check: "m4.5 12.75 6 6 9-13.5",
-    cart: "M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z",
-};
-
-// The four cozonaci stacked together, for the pack.
 function BundleArt({ className = "" }) {
     const placement = [
         { left: "0%", top: "2%", rotate: -8 },
@@ -218,46 +153,39 @@ function BundleArt({ className = "" }) {
     );
 }
 
-function Snowfall({ count = 36 }) {
-    const flakes = useMemo(
-        () =>
-            Array.from({ length: count }, () => {
-                const size = 2 + Math.random() * 5;
-                return {
-                    left: `${Math.random() * 100}%`,
-                    width: size,
-                    height: size,
-                    opacity: 0.35 + Math.random() * 0.5,
-                    animationDuration: `${9 + Math.random() * 10}s`,
-                    animationDelay: `-${Math.random() * 18}s`,
-                    "--drift": `${-40 + Math.random() * 80}px`,
-                };
-            }),
-        [count],
-    );
-    return (
-        <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-            {flakes.map((style, i) => (
-                <span key={i} className="cozo-snowflake" style={style} />
-            ))}
-        </div>
-    );
+const CART_KEY = "osu_cart_cozonaci";
+const ASAP = "La orice oră";
+const FREE_DELIVERY_FROM = 6000;
+const TRANSPORT_FEE = 1800;
+
+const pad = (n) => String(n).padStart(2, "0");
+const localDate = (d) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function slots(fromHour, toHour) {
+    const out = [];
+    for (let h = fromHour; h <= toHour; h++)
+        out.push(`${pad(h)}:00`, `${pad(h)}:30`);
+    return out;
 }
 
 export default function EditieLimitata() {
-    // ----- Cart is separate for Cozonaci -----
-    const CART_KEY = "osu_cart_cozonaci";
+    // --- Date limits: only 2+ days ahead, until 24 Dec of the current year ---
+    const today = new Date();
+    const minOrderDateObj = new Date(today);
+    minOrderDateObj.setDate(minOrderDateObj.getDate() + 2);
+    const maxOrderDateObj = new Date(today.getFullYear(), 11, 24, 23, 59, 59);
+    const minOrderDate = localDate(minOrderDateObj);
+    const maxOrderDate = localDate(maxOrderDateObj);
 
-    // ----- Global state (same look & feel) -----
+    // the last day an order can still be delivered by Christmas Eve
+    const lastOrderDateObj = new Date(maxOrderDateObj);
+    lastOrderDateObj.setDate(lastOrderDateObj.getDate() - 2);
+    const canStillOrder = today <= lastOrderDateObj;
+    const daysToChristmas = daysUntilChristmas(today);
+
     const [cartItems, setCartItems] = useState([]);
     const [isCartOpen, setIsCartOpen] = useState(false);
-    const [showCart, setShowCart] = useState(false);
-    const [orderSuccessMessage, setOrderSuccessMessage] = useState("");
-    const cartRef = useRef(null);
-
-    const [promoCode, setPromoCode] = useState("");
-    const [discount, setDiscount] = useState(0);
-    const [promoStatus, setPromoStatus] = useState("");
 
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [selectedWeight, setSelectedWeight] = useState(null);
@@ -266,79 +194,52 @@ export default function EditieLimitata() {
     const [addedToast, setAddedToast] = useState(null);
     const toastTimer = useRef(null);
 
-    const [contactStatus, setContactStatus] = useState({
-        message: "",
-        success: null,
-    });
-
-    const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState(() => ({
         name: "",
         phone: "",
         email: "",
-        deliveryType: "livrare",
         street: "",
         apartment: "",
         staircase: "",
         floor: "",
         city: "",
+        ...rememberedContact(),
+        deliveryType: "livrare",
         paymentMethod: "card",
         notes: "",
-        scheduledDate: "",
-        scheduledHour: "asap",
-    });
-
-    const [formErrors, setFormErrors] = useState({});
+        scheduledDate: minOrderDate,
+        scheduledTime: ASAP,
+    }));
+    const [checkoutError, setCheckoutError] = useState("");
+    const [submitting, setSubmitting] = useState(false);
     const [captchaToken, setCaptchaToken] = useState(null);
     const captchaRef = useRef(null);
     const placingOrder = useRef(false);
 
-    // Tokenul e de unică folosință: după o încercare eșuată trebuie bifat din nou.
-    const resetCaptcha = () => {
-        captchaRef.current?.reset();
-        setCaptchaToken(null);
-    };
-
-    const form = useRef();
-
-    // --- Date limits: only 2+ days ahead, until 24 Dec of current year ---
-    const today = new Date();
-
-    const formatDate = (d) => d.toISOString().split("T")[0];
-
-    // earliest date = today + 2 days
-    const minOrderDateObj = new Date(today);
-    minOrderDateObj.setDate(minOrderDateObj.getDate() + 2);
-
-    // latest date = 24 Dec (current year)
-    const currentYear = today.getFullYear();
-    const maxOrderDateObj = new Date(`${currentYear}-12-24T23:59:59`);
-
-    const minOrderDate = formatDate(minOrderDateObj);
-    const maxOrderDate = formatDate(maxOrderDateObj);
-
-    // the last day an order can still be delivered by Christmas Eve
-    const lastOrderDateObj = new Date(maxOrderDateObj);
-    lastOrderDateObj.setDate(lastOrderDateObj.getDate() - 2);
-    const canStillOrder = today <= lastOrderDateObj;
-    const daysToChristmas = daysUntilChristmas(today);
-
-    const phoneRegex = /^07\d{8}$/;
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const isPhoneValid = phoneRegex.test(formData.phone);
-    const isEmailValid = emailRegex.test(formData.email);
-
-    // ----- Stripe -----
-    const stripePromise = loadStripe(
-        "pk_live_51RWwVcGrsyEky6rcB0YtwifR8JwxQenPKJx1YS0iYlsZTGJiywebGqnJlZdBl1c9f1j5FD48FGLx974zydC2fUjc00WYdqKaNi",
+    const stripePromise = useMemo(
+        () =>
+            loadStripe(
+                import.meta.env.VITE_STRIPE_KEY ??
+                    "pk_live_51RWwVcGrsyEky6rcB0YtwifR8JwxQenPKJx1YS0iYlsZTGJiywebGqnJlZdBl1c9f1j5FD48FGLx974zydC2fUjc00WYdqKaNi",
+            ),
+        [],
     );
 
-    // ----- LocalStorage (separate) -----
+    // ----- LocalStorage (separate cart) -----
     useEffect(() => {
         const saved = localStorage.getItem(CART_KEY);
         // drop cozonaci from past seasons that can no longer be ordered
         if (saved)
             setCartItems(
-                JSON.parse(saved).filter((i) => SELLABLE_IDS.has(i.id)),
+                JSON.parse(saved)
+                    .filter((i) => SELLABLE_IDS.has(i.id))
+                    .map((i) => {
+                        // prices and pictures follow the current lineup
+                        const p = [...COZONAC_PRODUCTS, BUNDLE_PRODUCT].find(
+                            (x) => x.id === i.id,
+                        );
+                        return { ...i, price: p.basePrice, image: p.image };
+                    }),
             );
     }, []);
     useEffect(() => {
@@ -347,24 +248,11 @@ export default function EditieLimitata() {
 
     useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-    // ----- Modal scroll lock -----
     useEffect(() => {
-        const shouldBlock = selectedProduct !== null || isCartOpen;
-        document.body.style.overflow = shouldBlock ? "hidden" : "auto";
+        const block = selectedProduct !== null || isCartOpen;
+        document.body.style.overflow = block ? "hidden" : "auto";
         return () => (document.body.style.overflow = "auto");
     }, [selectedProduct, isCartOpen]);
-
-    // Close cart on outside click
-    useEffect(() => {
-        if (!isCartOpen) return;
-        function handleClickOutside(e) {
-            if (cartRef.current && !cartRef.current.contains(e.target))
-                closeCart();
-        }
-        document.addEventListener("mousedown", handleClickOutside);
-        return () =>
-            document.removeEventListener("mousedown", handleClickOutside);
-    }, [isCartOpen]);
 
     // ----- Helpers -----
     const priceFor = (product, weightKey) => {
@@ -379,13 +267,12 @@ export default function EditieLimitata() {
         setIsAnimatingOut(false);
         setSelectedWeight(product.weights?.[0]?.key ?? null);
     };
-    const closeModal = () => {
-        setSelectedProduct(null);
-        setSelectedWeight(null);
-    };
     const handleClose = () => {
         setIsAnimatingOut(true);
-        setTimeout(() => closeModal(), 300);
+        setTimeout(() => {
+            setSelectedProduct(null);
+            setSelectedWeight(null);
+        }, 300);
     };
 
     const addProductToCart = (product, weightKey) => {
@@ -429,15 +316,14 @@ export default function EditieLimitata() {
 
     const openCart = () => {
         setAddedToast(null);
-        setShowCart(true);
-        setTimeout(() => setIsCartOpen(true), 10);
+        setIsCartOpen(true);
     };
-    const closeCart = () => {
+    const closeCart = useCallback(() => {
         setIsCartOpen(false);
-        setTimeout(() => setShowCart(false), 300);
-    };
+        setCaptchaToken(null);
+    }, []);
 
-    const updateQuantity = (cartKey, delta) => {
+    const updateQuantity = (cartKey, delta) =>
         setCartItems((prev) =>
             prev
                 .map((i) =>
@@ -445,163 +331,45 @@ export default function EditieLimitata() {
                 )
                 .filter((i) => i.qty > 0),
         );
-    };
 
-    const sendEmail = (e) => {
-        e.preventDefault();
-
-        const formEl = form.current;
-        const name = formEl.user_name.value.trim();
-        const email = formEl.user_email.value.trim();
-        const phone = formEl.user_phone.value.trim();
-        const message = formEl.message.value.trim();
-
-        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-        const isValidPhone = /^0\d{9}$/.test(phone); // Număr românesc
-
-        if (!isValidEmail) {
-            setContactStatus({
-                message: "Adresa de email nu este validă.",
-                success: false,
-            });
-            return;
-        }
-
-        if (!isValidPhone) {
-            setContactStatus({
-                message:
-                    "Numărul de telefon trebuie să aibă 10 cifre și să înceapă cu 0.",
-                success: false,
-            });
-            return;
-        }
-
-        emailjs
-            .sendForm(
-                "service_p8d703k",
-                "template_lfv6klb",
-                formEl,
-                "BGDnmfh9gasmMLC2U",
-            )
-            .then(
-                () => {
-                    setContactStatus({
-                        message: "Mesaj trimis cu succes!",
-                        success: true,
-                    });
-                    formEl.reset();
-                },
-                (error) => {
-                    console.error("EmailJS error:", error);
-                    setContactStatus({
-                        message: "Eroare la trimiterea mesajului.",
-                        success: false,
-                    });
-                },
-            );
-    };
-
+    // ----- totals (a preview; the server recomputes them) -----
     const subtotal = cartItems.reduce((sum, i) => sum + i.price * i.qty, 0);
     const isPickup = formData.deliveryType === "ridicare";
-    const discountedSubtotal = subtotal * ((100 - discount) / 100);
-    const transportFee = isPickup ? 0 : discountedSubtotal >= 6000 ? 0 : 1800;
-    const total = discountedSubtotal + transportFee;
+    const transportFee =
+        isPickup || subtotal >= FREE_DELIVERY_FROM ? 0 : TRANSPORT_FEE;
+    const total = subtotal + transportFee;
+    const totalItemCount = cartItems.reduce((s, i) => s + i.qty, 0);
 
-    const applyPromoCode = async () => {
-        try {
-            const res = await fetch("/validate-promo", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRF-TOKEN": document
-                        .querySelector('meta[name="csrf-token"]')
-                        .getAttribute("content"),
-                },
-                body: JSON.stringify({ code: promoCode }),
-            });
-            const data = await res.json();
-            if (data.valid) {
-                setDiscount(data.discount);
-                setPromoStatus(`Cod valid: -${data.discount}%`);
-            } else {
-                setDiscount(0);
-                setPromoStatus("Cod invalid");
-            }
-        } catch {
-            setPromoStatus("Eroare la validare cod");
-        }
-    };
-
-    // ----- Checkout (same flow) -----
+    // ----- Checkout: card only, priced on the server -----
     const handleCheckout = async () => {
-        if (
-            !formData.name ||
-            !formData.phone ||
-            !formData.email ||
-            !formData.deliveryType ||
-            !formData.paymentMethod ||
-            !formData.street ||
-            !formData.city
-        ) {
-            setFormErrors({
-                general: "Te rugăm să completezi toate câmpurile obligatorii.",
-            });
-            return;
-        }
+        setCheckoutError("");
         if (!captchaToken) {
-            setFormErrors({
-                general: "Te rugăm să confirmi că nu ești robot.",
-            });
+            setCheckoutError("Te rugăm să confirmi că nu ești robot.");
             return;
         }
-        if (formData.scheduledHour !== "asap" && !formData.scheduledDate) {
-            setFormErrors({
-                general: "Te rugăm să selectezi o dată pentru livrare.",
-            });
-            return;
-        }
-
-        // Validate selected date is between minOrderDate and maxOrderDate
-        if (formData.scheduledDate) {
-            const selectedDate = new Date(formData.scheduledDate);
-            const minDate = new Date(minOrderDate);
-            const maxDate = new Date(maxOrderDate);
-
-            if (selectedDate < minDate || selectedDate > maxDate) {
-                setFormErrors({
-                    general:
-                        `Poți programa livrarea doar începând cu ` +
-                        `${minOrderDate.split("-").reverse().join(".")} ` +
-                        `și până la ${maxOrderDate
-                            .split("-")
-                            .reverse()
-                            .join(".")}.`,
-                });
-                return;
-            }
-        }
-
-        if (formData.paymentMethod === "cash") {
-            sendOrderEmail();
+        const date = formData.scheduledDate || minOrderDate;
+        if (date < minOrderDate || date > maxOrderDate) {
+            setCheckoutError(
+                `Poți alege o zi între ${minOrderDate.split("-").reverse().join(".")} și ${maxOrderDate.split("-").reverse().join(".")}.`,
+            );
             return;
         }
 
         // Al doilea click ar refolosi tokenul și ar fi refuzat.
         if (placingOrder.current) return;
         placingOrder.current = true;
+        setSubmitting(true);
 
         const fail = (message) => {
-            resetCaptcha();
-            setFormErrors({
-                general:
-                    message ||
+            captchaRef.current?.reset();
+            setCaptchaToken(null);
+            setCheckoutError(
+                message ||
                     "Nu am putut porni plata. Te rugăm să încerci din nou.",
-            });
+            );
         };
 
         try {
-            // Prețurile, discountul și transportul se calculează pe server,
-            // din prețurile reale Stripe — aici trimitem doar produsele alese.
             const response = await fetch("/create-checkout-session", {
                 method: "POST",
                 headers: {
@@ -619,28 +387,17 @@ export default function EditieLimitata() {
                         quantity: item.qty,
                     })),
                     context: "editie-limitata",
-                    promoCode: promoCode.trim(),
-                    orderData: {
-                        ...formData,
-                        scheduledDate: formData.scheduledDate || minOrderDate,
-                        scheduledTime:
-                            formData.scheduledHour === "asap"
-                                ? "La orice oră"
-                                : formData.scheduledHour,
-                    },
+                    orderData: { ...formData, scheduledDate: date },
                     recaptchaToken: captchaToken,
                 }),
             });
 
-            localStorage.setItem(
-                "osu_order_data",
-                JSON.stringify({ formData, items: cartItems, discount, total }),
-            );
-
             const session = await response.json();
             if (session.id) {
+                // the success page empties this cart once Stripe confirms
+                localStorage.setItem("osu_paying_cart", CART_KEY);
                 const stripe = await stripePromise;
-                stripe.redirectToCheckout({ sessionId: session.id });
+                await stripe.redirectToCheckout({ sessionId: session.id });
             } else {
                 fail(session.error);
             }
@@ -649,87 +406,14 @@ export default function EditieLimitata() {
             fail();
         } finally {
             placingOrder.current = false;
+            setSubmitting(false);
         }
     };
 
-    // ----- Email (cash) -----
-    const sendOrderEmail = () => {
-        const emailData = {
-            name: formData.name,
-            phone: formData.phone,
-            email: formData.email,
-            deliveryType: formData.deliveryType,
-            paymentMethod: formData.paymentMethod,
-            street: formData.street,
-            apartment: formData.apartment,
-            staircase: formData.staircase,
-            floor: formData.floor,
-            city: formData.city,
-            notes: formData.notes,
-            scheduledDate: formData.scheduledDate || "Azi",
-            scheduledHour: formData.scheduledHour || "La orice oră",
-            items: cartItems
-                .map((item) => {
-                    const originalTotal = (item.qty * item.price) / 100;
-                    const discountedTotal =
-                        originalTotal * ((100 - discount) / 100);
-                    return discount > 0
-                        ? `${item.name} (${item.option}) x ${
-                              item.qty
-                          } = ${discountedTotal.toFixed(
-                              2,
-                          )} RON (redus din ${originalTotal.toFixed(
-                              2,
-                          )} RON, -${discount}%)`
-                        : `${item.name} (${item.option}) x ${
-                              item.qty
-                          } = ${originalTotal.toFixed(2)} RON`;
-                })
-                .join("\n"),
-            total: (total / 100).toFixed(2),
-        };
-
-        emailjs
-            .send(
-                "service_p8d703k",
-                "template_x3q7wos",
-                emailData,
-                "BGDnmfh9gasmMLC2U",
-            )
-            .then(() => {
-                setOrderSuccessMessage("✅ Comanda a fost trimisă cu succes!");
-                localStorage.removeItem(CART_KEY);
-                closeCart();
-                setTimeout(() => {
-                    setOrderSuccessMessage("");
-                    window.location.reload();
-                }, 4000);
-            })
-            .catch((error) => console.error("EmailJS error:", error));
-    };
-
-    // ----- Time options -----
-    function generateTimeOptions(startHour, endHour, stepMinutes) {
-        const options = [];
-        for (let h = startHour; h <= endHour; h++) {
-            options.push(`${h.toString().padStart(2, "0")}:00`);
-            if (stepMinutes === 30 && h < endHour)
-                options.push(`${h.toString().padStart(2, "0")}:30`);
-        }
-        return options;
-    }
-    function generateTimeOptionsDynamic(selectedDate) {
-        const now = new Date();
-        const todayStr = now.toISOString().split("T")[0];
-        if (selectedDate === todayStr) {
-            const nextHour = now.getHours() + 2;
-            const startHour = Math.min(Math.max(nextHour, 10), 21);
-            return generateTimeOptions(startHour, 21, 30);
-        }
-        return generateTimeOptions(10, 21, 30);
-    }
-
-    const totalItemCount = cartItems.reduce((s, i) => s + i.qty, 0);
+    const timeOptions = (date, deliveryType) =>
+        deliveryType === "ridicare"
+            ? [...slots(0, STORE.closesAt - 1), ...slots(STORE.opensAt, 23)]
+            : slots(10, 21);
 
     const savings = BUNDLE_PRODUCT.originalPrice - BUNDLE_PRODUCT.basePrice;
 
@@ -921,8 +605,8 @@ export default function EditieLimitata() {
                     {[
                         {
                             icon: ICONS.truck,
-                            title: "Livrare la ușa ta",
-                            text: `În ${DELIVERY_CITIES}.`,
+                            title: "Livrare sau ridicare",
+                            text: `Livrăm în ${DELIVERY_CITIES}, sau îi iei de la noi: ${STORE.place}, ${STORE.street}.`,
                         },
                         {
                             icon: ICONS.gift,
@@ -1111,87 +795,8 @@ export default function EditieLimitata() {
                     </div>
                 </section>
             </main>
-            <section id="locatie" className=" mx-auto py-10 text-center">
-                <h2 className="text-3xl font-bold mb-6">
-                    Vrei să ne vizitezi?
-                </h2>
-                <p className="text-gray-600 mb-10">
-                    Aici este locația noastră!
-                </p>
 
-                <div className="w-full h-96 overflow-hidden shadow-lg border border-gray-300">
-                    <iframe
-                        title="Locație Osu"
-                        width="100%"
-                        height="100%"
-                        frameBorder="0"
-                        style={{ border: 0 }}
-                        src="https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d499.0492402131647!2d25.564468792704826!3d45.664276020213336!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x40b35b0050861a07%3A0xcd6693c330236943!2zT8iYVSBLdXJ0b3MgyJlpIExhbmdvyJk!5e0!3m2!1sen!2sro!4v1750363162698!5m2!1sen!2sro"
-                        allowFullScreen=""
-                        loading="lazy"
-                        referrerPolicy="no-referrer-when-downgrade"
-                        className="w-full h-full"
-                    ></iframe>
-                </div>
-            </section>
-            <section
-                id="contact"
-                className="max-w-3xl mx-auto px-4 py-10 text-center"
-            >
-                <h2 className="text-3xl font-bold mb-6">Contactează-ne</h2>
-                <p className="text-gray-600 mb-10">
-                    Ai alte întrebări? Lasă-ne un mesaj și revenim rapid!
-                </p>
-
-                <form ref={form} onSubmit={sendEmail} className="space-y-6">
-                    <input
-                        type="text"
-                        name="user_name"
-                        placeholder="Nume"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <input
-                        type="email"
-                        name="user_email"
-                        placeholder="Email"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <input
-                        type="tel"
-                        name="user_phone"
-                        placeholder="Telefon"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <textarea
-                        name="message"
-                        rows="5"
-                        placeholder="Mesaj"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    ></textarea>
-                    {contactStatus.message && (
-                        <p
-                            className={`text-sm ${
-                                contactStatus.success
-                                    ? "text-green-600"
-                                    : "text-red-600"
-                            }`}
-                        >
-                            {contactStatus.message}
-                        </p>
-                    )}
-
-                    <button
-                        type="submit"
-                        className="bg-emerald-800 text-white px-6 py-3 rounded-full font-bold hover:bg-red-500 transition"
-                    >
-                        Trimite mesajul
-                    </button>
-                </form>
-            </section>
+            <VisitAndContact />
 
             {/* Product modal */}
             {selectedProduct && (
@@ -1291,532 +896,43 @@ export default function EditieLimitata() {
                 </div>
             )}
 
-            {/* Added-to-cart toast */}
-            {addedToast && (
-                <div
-                    role="status"
-                    className="cozo-toast fixed left-1/2 bottom-24 md:bottom-8 z-40 flex w-[calc(100%-2rem)] max-w-sm items-center gap-3 rounded-2xl bg-[#194039] px-4 py-3 text-white shadow-2xl ring-1 ring-white/10"
-                >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f24738]">
-                        <Icon d={ICONS.check} className="w-5 h-5" />
-                    </span>
-                    <p className="flex-1 text-sm leading-snug">
-                        <strong>{addedToast}</strong> a fost adăugat în coș.
-                    </p>
-                    <button
-                        type="button"
-                        onClick={openCart}
-                        className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#194039] hover:bg-[#ffcf7a]"
-                    >
-                        Vezi coșul
-                    </button>
-                </div>
-            )}
+            <AddedToast text={addedToast} onOpenCart={openCart} />
 
-            {/* Success toast */}
-            {orderSuccessMessage && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black/50 z-50">
-                    <div className="bg-white text-emerald-800 text-xl font-bold px-6 py-4 rounded-lg shadow-xl text-center max-w-md w-full">
-                        {orderSuccessMessage}
-                    </div>
-                </div>
-            )}
-
-            {/* Cart modal */}
-            <CartModal
-                isOpen={isCartOpen}
-                showCart={showCart}
-                closeCart={closeCart}
-                cartRef={cartRef}
-                cartItems={cartItems}
-                updateQuantity={updateQuantity}
-                promoCode={promoCode}
-                setPromoCode={setPromoCode}
-                applyPromoCode={applyPromoCode}
-                promoStatus={promoStatus}
-                discount={discount}
+            <CartDrawer
+                open={isCartOpen}
+                onClose={closeCart}
+                items={cartItems}
+                onQuantity={updateQuantity}
                 subtotal={subtotal}
-                total={total}
                 transportFee={transportFee}
+                total={total}
+                freeDeliveryFrom={FREE_DELIVERY_FROM}
                 formData={formData}
                 setFormData={setFormData}
-                isPhoneValid={isPhoneValid}
-                isEmailValid={isEmailValid}
-                formErrors={formErrors}
-                setFormErrors={setFormErrors}
+                allowPickup
+                paymentMethods={["card"]}
+                schedule={{
+                    minDate: minOrderDate,
+                    maxDate: maxOrderDate,
+                    asapLabel: ASAP,
+                    timeOptions,
+                    hint: `Cozonacii se comandă cu cel puțin 2 zile înainte, cel târziu pentru ${maxOrderDateObj.getDate()} decembrie.`,
+                }}
+                notice={
+                    canStillOrder
+                        ? ""
+                        : "Comenzile online de cozonaci s-au încheiat pentru anul acesta."
+                }
+                blocked={!canStillOrder}
+                error={checkoutError}
+                submitting={submitting}
+                onSubmit={handleCheckout}
                 captchaRef={captchaRef}
-                setCaptchaToken={setCaptchaToken}
-                minOrderDate={minOrderDate}
-                maxOrderDate={maxOrderDate}
-                generateTimeOptionsDynamic={generateTimeOptionsDynamic}
-                handleCheckout={handleCheckout}
-                form={form}
+                onCaptcha={(token) => {
+                    setCaptchaToken(token);
+                    if (token) setCheckoutError("");
+                }}
             />
         </SiteLayout>
-    );
-}
-
-/* ---------------- Cart Modal Component (reused styling) ---------------- */
-function CartModal({
-    isOpen,
-    showCart,
-    closeCart,
-    cartRef,
-    cartItems,
-    updateQuantity,
-    promoCode,
-    setPromoCode,
-    applyPromoCode,
-    promoStatus,
-    discount,
-    subtotal,
-    total,
-    transportFee,
-    formData,
-    setFormData,
-    isPhoneValid,
-    isEmailValid,
-    formErrors,
-    setFormErrors,
-    captchaRef,
-    setCaptchaToken,
-    minOrderDate,
-    maxOrderDate,
-    generateTimeOptionsDynamic,
-    handleCheckout,
-    form,
-}) {
-    return (
-        showCart && (
-            <div
-                className={`fixed inset-0 bg-black/50 flex items-center justify-center z-50 transition-opacity duration-300 ${
-                    isOpen ? "opacity-100" : "opacity-0"
-                }`}
-            >
-                <div
-                    className={`bg-white rounded-lg shadow-xl transform transition-all duration-300 ${
-                        isOpen ? "scale-100 opacity-100" : "scale-95 opacity-0"
-                    }`}
-                >
-                    <div
-                        className="bg-white p-6 rounded-lg shadow-xl max-w-md w-full relative overflow-y-auto max-h-[90vh] sm:max-h-screen"
-                        ref={cartRef}
-                    >
-                        <button
-                            onClick={() => closeCart()}
-                            className="absolute top-2 right-2 text-gray-500 hover:text-black text-3xl w-10 h-10 flex items-center justify-center"
-                        >
-                            ×
-                        </button>
-                        <h3 className="text-2xl font-bold mb-4">
-                            Coș de cumpărături
-                        </h3>
-                        {cartItems.length === 0 ? (
-                            <p className="text-gray-600">Coșul este gol.</p>
-                        ) : (
-                            <>
-                                <ul className="mb-4">
-                                    {cartItems.map((item) => {
-                                        const fullPrice =
-                                            (item.price * item.qty) / 100;
-                                        const discountedPrice =
-                                            fullPrice *
-                                            ((100 - discount) / 100);
-                                        return (
-                                            <li
-                                                key={item.cartKey}
-                                                className="flex justify-between items-center mb-2"
-                                            >
-                                                <div>
-                                                    <div>
-                                                        {item.name}{" "}
-                                                        {item.option &&
-                                                            `(${item.option})`}
-                                                    </div>
-                                                    <div className="text-sm text-gray-600 placeholder-italic">
-                                                        {discount > 0 ? (
-                                                            <>
-                                                                <span className="line-through mr-2">
-                                                                    {fullPrice.toFixed(
-                                                                        2,
-                                                                    )}{" "}
-                                                                    RON
-                                                                </span>
-                                                                <span className="text-green-600 font-semibold">
-                                                                    {discountedPrice.toFixed(
-                                                                        2,
-                                                                    )}{" "}
-                                                                    RON
-                                                                </span>
-                                                            </>
-                                                        ) : (
-                                                            <span>
-                                                                {fullPrice.toFixed(
-                                                                    2,
-                                                                )}{" "}
-                                                                RON
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center space-x-2">
-                                                    <button
-                                                        onClick={() =>
-                                                            updateQuantity(
-                                                                item.cartKey,
-                                                                -1,
-                                                            )
-                                                        }
-                                                        className="px-2 py-1 bg-gray-200 rounded"
-                                                    >
-                                                        -
-                                                    </button>
-                                                    <span>{item.qty}</span>
-                                                    <button
-                                                        onClick={() =>
-                                                            updateQuantity(
-                                                                item.cartKey,
-                                                                1,
-                                                            )
-                                                        }
-                                                        className="px-2 py-1 bg-gray-200 rounded"
-                                                    >
-                                                        +
-                                                    </button>
-                                                </div>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            </>
-                        )}
-                        {/* Promo code */}
-                        {/* <div className="mb-4">
-                            <label
-                                htmlFor="promo"
-                                className="block text-sm font-medium text-gray-700"
-                            >
-                                Cod promoțional:
-                            </label>
-                            <div className="flex flex-col sm:flex-row sm:space-x-2 mt-1 space-y-2 sm:space-y-0">
-                                <input
-                                    type="text"
-                                    id="promo"
-                                    value={promoCode}
-                                    onChange={(e) =>
-                                        setPromoCode(e.target.value)
-                                    }
-                                    className="flex-1 border border-gray-300 rounded-md shadow-sm px-3 py-2 placeholder-italic"
-                                />
-                                <button
-                                    onClick={applyPromoCode}
-                                    className="w-full sm:w-auto px-4 py-2 bg-emerald-800 text-white rounded hover:bg-red-500 font-bold"
-                                >
-                                    Aplică
-                                </button>
-                            </div>
-                            {promoStatus && (
-                                <p className="text-sm mt-1 text-gray-600">
-                                    {promoStatus}
-                                </p>
-                            )}
-                        </div> */}
-                        {/* Totals */}
-                        <p className="text-lg font-semibold mt-4">
-                            Subtotal:{" "}
-                            {discount > 0 ? (
-                                <>
-                                    <span className="line-through mr-2">
-                                        {(subtotal / 100).toFixed(2)} RON
-                                    </span>
-                                    <span>
-                                        {(
-                                            (subtotal *
-                                                ((100 - discount) / 100)) /
-                                            100
-                                        ).toFixed(2)}{" "}
-                                        RON
-                                    </span>
-                                </>
-                            ) : (
-                                <span>{(subtotal / 100).toFixed(2)} RON</span>
-                            )}
-                        </p>
-                        <p className="text-sm text-gray-700 my-2 italic">
-                            {formData.deliveryType === "ridicare"
-                                ? "Ridicare personală – fără cost transport"
-                                : transportFee > 0
-                                  ? `+ Transport: ${(
-                                        transportFee / 100
-                                    ).toFixed(2)} RON (gratuit peste 60 RON)`
-                                  : "Transport gratuit (comenzi peste 60 RON)"}
-                        </p>
-                        <p className="text-lg font-semibold mb-4">
-                            Total: <span>{(total / 100).toFixed(2)} RON</span>
-                        </p>
-                        <textarea
-                            className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-4 placeholder-italic"
-                            placeholder="Mențiuni/Observații (opțional)"
-                            value={formData.notes}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    notes: e.target.value,
-                                })
-                            }
-                        ></textarea>
-                        {/* Delivery details */}
-                        <h3 className="text-2xl font-bold my-4">
-                            Detalii de livrare
-                        </h3>
-                        <input
-                            required
-                            className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                            type="text"
-                            placeholder="Nume și prenume *"
-                            value={formData.name}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    name: e.target.value,
-                                })
-                            }
-                        />
-                        <input
-                            required
-                            className={`w-full border ${
-                                !isPhoneValid && formData.phone
-                                    ? "border-red-500"
-                                    : "border-gray-300"
-                            } rounded-md shadow-sm px-3 py-2 mb-1 placeholder-italic`}
-                            type="tel"
-                            placeholder="Telefon *"
-                            value={formData.phone}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    phone: e.target.value,
-                                })
-                            }
-                        />
-                        {!isPhoneValid && formData.phone && (
-                            <p className="text-red-600 text-sm mb-2">
-                                Număr invalid. Ex.: 07XXXXXXXX
-                            </p>
-                        )}
-                        <input
-                            required
-                            className={`w-full border ${
-                                !isEmailValid && formData.email
-                                    ? "border-red-500"
-                                    : "border-gray-300"
-                            } rounded-md shadow-sm px-3 py-2 mb-1 placeholder-italic`}
-                            type="email"
-                            placeholder="Email *"
-                            value={formData.email}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    email: e.target.value,
-                                })
-                            }
-                        />
-                        {!isEmailValid && formData.email && (
-                            <p className="text-red-600 text-sm mb-2">
-                                Adresa de email nu este validă.
-                            </p>
-                        )}
-                        <h5 className="text-2xl font-bold my-4">Livrare</h5>
-                        <>
-                            <input
-                                required
-                                className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                type="text"
-                                placeholder="Stradă *"
-                                value={formData.street}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        street: e.target.value,
-                                    })
-                                }
-                            />
-                            <div className="flex gap-2">
-                                <input
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                    type="text"
-                                    placeholder="Apartament (opțional)"
-                                    value={formData.apartment}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            apartment: e.target.value,
-                                        })
-                                    }
-                                />
-                                <input
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                    type="text"
-                                    placeholder="Scară (opțional)"
-                                    value={formData.staircase}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            staircase: e.target.value,
-                                        })
-                                    }
-                                />
-                            </div>
-                            <div className="flex gap-2">
-                                <input
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                    type="text"
-                                    placeholder="Etaj (opțional)"
-                                    value={formData.floor}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            floor: e.target.value,
-                                        })
-                                    }
-                                />
-                                <select
-                                    required
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                    value={formData.city}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            city: e.target.value,
-                                        })
-                                    }
-                                >
-                                    <option value="">Localitate *</option>
-                                    {[
-                                        "Brașov",
-                                        "Hărman",
-                                        "Ghimbav",
-                                        "Cristian",
-                                        "Sânpetru",
-                                        "Stupini",
-                                    ].map((city) => (
-                                        <option key={city} value={city}>
-                                            {city}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </>
-                        <div className="mb-4">
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
-                                Livrare programată
-                            </label>
-                            <div className="flex gap-2">
-                                <input
-                                    type="date"
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 placeholder-italic"
-                                    value={
-                                        formData.scheduledDate || minOrderDate
-                                    }
-                                    min={minOrderDate}
-                                    max={maxOrderDate}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            scheduledDate: e.target.value,
-                                            scheduledHour: "asap",
-                                        })
-                                    }
-                                />
-
-                                <select
-                                    className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 placeholder-italic"
-                                    value={formData.scheduledHour || "asap"}
-                                    onChange={(e) =>
-                                        setFormData({
-                                            ...formData,
-                                            scheduledHour: e.target.value,
-                                        })
-                                    }
-                                >
-                                    <option value="asap">La orice oră</option>
-                                    {generateTimeOptionsDynamic(
-                                        formData.scheduledDate || minOrderDate,
-                                    ).map((hour) => (
-                                        <option key={hour} value={hour}>
-                                            {hour}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-                        <h5 className="text-2xl font-bold my-4">
-                            Metoda de plată
-                        </h5>
-                        <select
-                            required
-                            className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-4 placeholder-italic"
-                            value={formData.paymentMethod}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    paymentMethod: e.target.value,
-                                })
-                            }
-                        >
-                            <option value="card">Plata cu cardul</option>
-                        </select>
-                        <p className="mb-4">
-                            Pentru plățile cu cash, comanda trebuie plasată la
-                            locația fizică.
-                        </p>
-                        {formErrors.general && (
-                            <p className="text-red-600 text-sm mb-2">
-                                {formErrors.general}
-                            </p>
-                        )}
-                        <div
-                            className="mb-4"
-                            style={{
-                                transform: "scale(0.85)",
-                                transformOrigin: "0 0",
-                            }}
-                        >
-                            <ReCAPTCHA
-                                ref={captchaRef}
-                                //live
-                                sitekey="6LfYzhguAAAAAG6wVUOX6MYNEnCjqUqKslgrlSdm"
-                                //test
-                                // sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
-                                onChange={setCaptchaToken}
-                            />
-                        </div>
-                        {cartItems.length === 0 && (
-                            <p className="text-red-600 text-sm font-semibold mb-2">
-                                Coșul este gol. Adaugă produse pentru a putea
-                                plasa comanda.
-                            </p>
-                        )}
-                        <button
-                            onClick={handleCheckout}
-                            disabled={
-                                cartItems.length === 0 ||
-                                !isPhoneValid ||
-                                !isEmailValid
-                            }
-                            className={`w-full mt-4 py-2 rounded font-bold transition ${
-                                cartItems.length === 0 ||
-                                !isPhoneValid ||
-                                !isEmailValid
-                                    ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                                    : "bg-emerald-800 text-white hover:bg-red-500"
-                            }`}
-                        >
-                            Trimite comanda
-                        </button>
-                    </div>
-                </div>
-            </div>
-        )
     );
 }

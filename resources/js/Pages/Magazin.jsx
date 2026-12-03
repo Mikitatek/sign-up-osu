@@ -1,8 +1,26 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { loadStripe } from "@stripe/stripe-js";
-import emailjs from "@emailjs/browser";
-import ReCAPTCHA from "react-google-recaptcha";
 import SiteLayout from "@/Layouts/SiteLayout";
+import CartDrawer, { rememberedContact } from "@/Components/Shop/CartDrawer";
+import VisitAndContact from "@/Components/Shop/VisitAndContact";
+import {
+    AddedToast,
+    FolkBand,
+    FolkStar,
+    ICONS,
+    Icon,
+    OrderPlaced,
+    STORE,
+    Snowfall,
+    isStoreOpen,
+    lei,
+} from "@/Components/Shop/ui";
 
 /**
  * An extra option can carry its own price in the label, e.g.
@@ -28,252 +46,202 @@ function extrasTotalBani(options = []) {
     return options.reduce((sum, o) => sum + parseOptionPrice(o).priceBani, 0);
 }
 
+/**
+ * Unit price for a product with the chosen options. The legacy "cu mușchi"
+ * price tier only applies to a bare option with no explicit price of its own
+ * (an "extra mușchi (4 lei)" uses the +4).
+ */
+function unitPrice(product, options = []) {
+    const hasMuschi = options.some(
+        (opt) =>
+            /mu[șş]chi|muschi/i.test(opt) &&
+            parseOptionPrice(opt).priceBani === 0,
+    );
+
+    let base = product.price || 0;
+    if (Array.isArray(product.prices)) {
+        const basic = product.prices.find(
+            (p) => p.metadata?.option?.toLowerCase() === "basic",
+        );
+        const withMuschi = product.prices.find(
+            (p) => p.metadata?.option?.toLowerCase() === "with_muschi",
+        );
+        const fallback = product.prices.find((p) => p.unit_amount > 0);
+        base =
+            (hasMuschi ? withMuschi : basic)?.unit_amount ??
+            fallback?.unit_amount ??
+            0;
+    }
+    return base + extrasTotalBani(options);
+}
+
+const LIMITED_EDITION_GROUP = "Ediție Limitată";
+const CATEGORY_ORDER = [
+    LIMITED_EDITION_GROUP,
+    "Produse de Post",
+    "Langos",
+    "Kurtos Umplut",
+    "Kurtos",
+    "Băuturi",
+];
+
+const CART_KEY = "osu_cart";
+const ASAP = "Cât mai curând";
+const FREE_DELIVERY_FROM = 8000;
+const TRANSPORT_FEE = 1800;
+
+// Deliveries run 11:00 – 23:45; pickup follows the shop's own hours.
+const DELIVERY_START = 11;
+const DELIVERY_LAST_SLOT = 23;
+
+const pad = (n) => String(n).padStart(2, "0");
+const localDate = (d) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function slots(fromHour, toHour) {
+    const out = [];
+    for (let h = fromHour; h <= toHour; h++)
+        out.push(`${pad(h)}:00`, `${pad(h)}:30`);
+    return out;
+}
+
+function isDeliveryTime(now) {
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    return minutes >= DELIVERY_START * 60 && minutes <= 23 * 60 + 45;
+}
+
+const SEARCH_NORMALIZE = (s) =>
+    String(s || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "");
+
+function ProductCard({ product, onOpen, onAdd }) {
+    const price = unitPrice(product);
+    const limited =
+        product.is_limited_edition ||
+        /edi[țt]ie limitat/i.test(product.category || "");
+    return (
+        <article
+            onClick={() => onOpen(product)}
+            className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-gray-200/80 transition duration-300 hover:-translate-y-0.5 hover:shadow-xl"
+        >
+            <div className="relative aspect-square overflow-hidden bg-white">
+                <img
+                    src={product.image}
+                    alt={product.name}
+                    loading="lazy"
+                    className="absolute inset-0 h-full w-full object-contain transition duration-500 group-hover:scale-[1.06]"
+                />
+                {limited && (
+                    <span className="absolute left-2 top-2 rounded-full bg-[#f24738] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow">
+                        Ediție limitată
+                    </span>
+                )}
+            </div>
+            <div className="flex flex-1 flex-col border-t border-gray-100 p-3 md:p-4">
+                <h3 className="text-sm md:text-base font-bold leading-snug text-[#194039] line-clamp-2">
+                    {product.name}
+                </h3>
+                {product.description && (
+                    <p className="mt-1 hidden text-xs text-gray-500 line-clamp-2 sm:block">
+                        {product.description}
+                    </p>
+                )}
+                <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+                    <div className="leading-tight">
+                        <span className="block whitespace-nowrap text-base md:text-lg font-bold text-gray-900">
+                            {lei(price)}
+                        </span>
+                        {product.metadata?.gramaj && (
+                            <span className="text-[11px] text-gray-500">
+                                {product.metadata.gramaj}
+                            </span>
+                        )}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onAdd(product);
+                        }}
+                        aria-label={`Adaugă ${product.name} în coș`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#194039] text-white shadow-md transition hover:bg-[#f24738] active:scale-90"
+                    >
+                        <Icon
+                            d={ICONS.plus}
+                            className="h-5 w-5"
+                            strokeWidth={2.4}
+                        />
+                    </button>
+                </div>
+            </div>
+        </article>
+    );
+}
+
 export default function ShopPage() {
     const [products, setProducts] = useState([]);
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [selectedOptions, setSelectedOptions] = useState([]);
+    const [modalQty, setModalQty] = useState(1);
+    const [isAnimatingOut, setIsAnimatingOut] = useState(false);
+
     const [cartItems, setCartItems] = useState([]);
     const [isCartOpen, setIsCartOpen] = useState(false);
-    const [orderSuccessMessage, setOrderSuccessMessage] = useState("");
+    const [addedToast, setAddedToast] = useState(null);
+    const toastTimer = useRef(null);
+    const [orderPlaced, setOrderPlaced] = useState(false);
 
-    //pt animatii
-    const [isAnimatingOut, setIsAnimatingOut] = useState(false);
-    const [showCart, setShowCart] = useState(false);
-    const cartRef = useRef(null);
     const [promoCode, setPromoCode] = useState("");
     const [discount, setDiscount] = useState(0);
     const [promoStatus, setPromoStatus] = useState("");
-    const [contactStatus, setContactStatus] = useState({
-        message: "",
-        success: null,
-    });
-    const [dateError, setDateError] = useState("");
 
-    const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState(() => ({
         name: "",
         phone: "",
         email: "",
-        deliveryType: "livrare", // implicit "livrare"
         street: "",
         apartment: "",
         staircase: "",
         floor: "",
         city: "",
+        ...rememberedContact(),
+        deliveryType: "livrare",
         paymentMethod: "card",
         notes: "",
-        scheduledDate: "", // nou: data programării
-        scheduledTime: "Cât mai curând", // nou: ora programării (implicit)
-    });
-
-    const [formErrors, setFormErrors] = useState({});
+        scheduledDate: "",
+        scheduledTime: ASAP,
+    }));
+    const [checkoutError, setCheckoutError] = useState("");
+    const [submitting, setSubmitting] = useState(false);
     const [captchaToken, setCaptchaToken] = useState(null);
     const captchaRef = useRef(null);
     const placingOrder = useRef(false);
 
-    const STICKY_HEADER_HEIGHT = 100;
-
-    const [selectedCategory, setSelectedCategory] = useState("");
+    const [activeCategory, setActiveCategory] = useState("");
+    const [query, setQuery] = useState("");
     const categoryRefs = useRef({});
+    const navRef = useRef(null);
 
     const now = new Date();
-    const currentHour = now.getHours();
-    const currentMinute = now.getMinutes();
-
-    const isAfterOpening =
-        currentHour > 10 || (currentHour === 11 && currentMinute >= 0);
-    const isBeforeClosing =
-        currentHour < 23 || (currentHour === 23 && currentMinute <= 45);
-
-    const isWorkingHours = isAfterOpening && isBeforeClosing;
-
-    // livrările programate merg din 30 în 30 de minute, ultima la 23:30
-    const LAST_SLOT_HOUR = 23;
-
-    const workingMessage = !isWorkingHours
-        ? currentHour < 10 || (currentHour === 10 && currentMinute < 0)
-            ? "Programul de livrări începe la ora 11:00."
-            : "Programul de livrări s-a încheiat pentru azi. Revenim mâine la 11:00."
-        : "";
-
-    // Data locală: toISOString() ar da ziua UTC, adică ieri imediat după miezul nopții.
-    const today = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-    ].join("-");
+    const today = localDate(now);
+    const storeOpen = isStoreOpen(now);
+    const isPickup = formData.deliveryType === "ridicare";
 
     // Comenzile programate merg și în afara programului; doar „cât mai curând” nu.
     const isScheduledOrder = /^\d{2}:\d{2}$/.test(formData.scheduledTime);
-    const canOrderNow = isWorkingHours || isScheduledOrder;
+    const canOrderNow =
+        isScheduledOrder || (isPickup ? storeOpen : isDeliveryTime(now));
+    const closedNotice = canOrderNow
+        ? ""
+        : isPickup
+          ? `Acum suntem închiși (deschidem la 0${STORE.opensAt}:00). Alege o oră la care să vii după comandă.`
+          : now.getHours() < DELIVERY_START
+            ? `Livrările încep la ${DELIVERY_START}:00. Alege o oră pentru livrare.`
+            : "Livrările s-au încheiat pentru azi. Alege o zi și o oră pentru livrare.";
 
-    // Telefon românesc - începe cu 07 și are 10 cifre
-    const phoneRegex = /^07\d{8}$/;
-
-    // Email simplu
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    const isPhoneValid = phoneRegex.test(formData.phone);
-    const isEmailValid = emailRegex.test(formData.email);
-
-    const slides = [
-        {
-            id: 1,
-            variant: "default",
-            img: "/img/cover-delivery.png",
-            title: "Oșu Kurtos și Langos",
-            subtitle: (
-                <>
-                    Program Locație: L-D: 10:00 - 24:00
-                    {/*<br />Program Livrări: 11:00 - 21:30 */}
-                    <br />
-                    Str. Egretei 1, Brașov
-                </>
-            ),
-            link: "#maijos",
-            ctaHref: "#maijos", // where the CTA should go
-            ctaLabel: "Comandă acum!",
-        },
-        {
-            id: 2,
-            variant: "cozonaci",
-            img: "/img/cozonaci-craciun.webp",
-            title: "Cozonac Artizanal de Crăciun",
-            subtitle:
-                "Disponibil doar în sezon • Făcut în casă și cu umplutură generoasă",
-            link: "/editie-speciala",
-            ctaHref: "/editie-speciala", // where the CTA should go
-            ctaLabel: "Vezi mai multe!",
-        },
-    ];
-
-    const [current, setCurrent] = useState(0);
-
-    // Auto-advance; when at the last slide, reset to 0 (loop),
-    // but arrows still hide contextually at the ends.
-    useEffect(() => {
-        const t = setInterval(() => {
-            setCurrent((p) => (p === slides.length - 1 ? 0 : p + 1));
-        }, 5000);
-        return () => clearInterval(t);
-    }, [slides.length]);
-
-    const hasPrev = current > 0;
-    const hasNext = current < slides.length - 1;
-
-    const prev = () => setCurrent((p) => Math.max(0, p - 1));
-    const next = () => setCurrent((p) => Math.min(slides.length - 1, p + 1));
-
-    const [touchStartX, setTouchStartX] = useState(null);
-    const [touchEndX, setTouchEndX] = useState(null);
-
-    const handleTouchStart = (e) => {
-        setTouchStartX(e.touches[0].clientX);
-        setTouchEndX(null);
-    };
-
-    const handleTouchMove = (e) => {
-        setTouchEndX(e.touches[0].clientX);
-    };
-
-    const handleTouchEnd = () => {
-        if (touchStartX === null || touchEndX === null) return;
-
-        const diff = touchStartX - touchEndX;
-        const threshold = 50; // px – how much the user has to swipe
-
-        if (Math.abs(diff) > threshold) {
-            if (diff > 0 && current < slides.length - 1) {
-                // swipe left -> next
-                next();
-            } else if (diff < 0 && current > 0) {
-                // swipe right -> prev
-                prev();
-            }
-        }
-
-        setTouchStartX(null);
-        setTouchEndX(null);
-    };
-
-    const generateTimeOptions = (startHour, endHour, stepMinutes) => {
-        const options = [];
-        for (let h = startHour; h <= endHour; h++) {
-            options.push(`${h.toString().padStart(2, "0")}:00`);
-            if (stepMinutes === 30) {
-                options.push(`${h.toString().padStart(2, "0")}:30`);
-            }
-        }
-        return options;
-    };
-
-    useEffect(() => {
-        categoryRefs.current["Locatie"] = document.getElementById("locatie");
-        categoryRefs.current["Contact"] = document.getElementById("contact");
-    }, []);
-
-    useEffect(() => {
-        if (!isCartOpen) return;
-
-        function handleClickOutside(event) {
-            if (cartRef.current && !cartRef.current.contains(event.target)) {
-                closeCart();
-            }
-        }
-
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, [isCartOpen]);
-
-    useEffect(() => {
-        const observer = new IntersectionObserver(
-            (entries) => {
-                entries.forEach((entry) => {
-                    if (entry.isIntersecting) {
-                        const category =
-                            entry.target.getAttribute("data-category");
-                        if (category) setSelectedCategory(category);
-                    }
-                });
-            },
-            {
-                rootMargin: `-${STICKY_HEADER_HEIGHT + 10}px 0px 0px 0px`,
-                threshold: 0.3,
-            },
-        );
-
-        const elements = Object.entries(categoryRefs.current);
-        elements.forEach(([cat, el]) => {
-            if (el) {
-                el.setAttribute("data-category", cat);
-                observer.observe(el);
-            }
-        });
-
-        return () => observer.disconnect();
-    }, []);
-
-    useEffect(() => {
-        const handleScroll = () => {
-            const offset = 180; // padding for sticky header
-            let current = null;
-
-            Object.entries(categoryRefs.current).forEach(([cat, ref]) => {
-                if (ref && ref.offsetTop - offset <= window.scrollY) {
-                    current = cat;
-                }
-            });
-
-            if (current !== selectedCategory) {
-                setSelectedCategory(current);
-            }
-        };
-
-        window.addEventListener("scroll", handleScroll);
-        return () => window.removeEventListener("scroll", handleScroll);
-    }, [selectedCategory]);
-
+    // ----- data -----
     useEffect(() => {
         fetch("/products")
             .then((res) => res.json())
@@ -283,285 +251,230 @@ export default function ShopPage() {
                         "Răspunsul de la /products nu este un array!",
                     );
                 }
-
-                const withOptions = data.map((product) => {
-                    try {
-                        const metadata = product.metadata || {};
-                        const options = metadata.options
-                            ? JSON.parse(metadata.options)
-                            : [];
-                        const oneOption = metadata.oneoption
-                            ? JSON.parse(metadata.oneoption)
-                            : [];
-
-                        product.options =
-                            options.length > 0 ? options : oneOption;
-                        product.isSingleOption = oneOption.length > 0;
-                    } catch {
-                        product.options = [];
-                        product.isSingleOption = false;
-                    }
-                    return product;
-                });
-                setProducts(withOptions);
+                setProducts(
+                    data.map((product) => {
+                        try {
+                            const metadata = product.metadata || {};
+                            const options = metadata.options
+                                ? JSON.parse(metadata.options)
+                                : [];
+                            const oneOption = metadata.oneoption
+                                ? JSON.parse(metadata.oneoption)
+                                : [];
+                            product.options =
+                                options.length > 0 ? options : oneOption;
+                            product.isSingleOption = oneOption.length > 0;
+                        } catch {
+                            product.options = [];
+                            product.isSingleOption = false;
+                        }
+                        return product;
+                    }),
+                );
             })
-            .catch((err) => console.error("Stripe fetch error:", err));
+            .catch((err) => console.error("Products fetch error:", err));
     }, []);
 
     useEffect(() => {
-        const savedCart = localStorage.getItem("osu_cart");
-        if (savedCart) {
-            setCartItems(JSON.parse(savedCart));
-        }
+        const saved = localStorage.getItem(CART_KEY);
+        if (saved) setCartItems(JSON.parse(saved));
     }, []);
 
     useEffect(() => {
-        localStorage.setItem("osu_cart", JSON.stringify(cartItems));
+        localStorage.setItem(CART_KEY, JSON.stringify(cartItems));
     }, [cartItems]);
 
     useEffect(() => {
-        const shouldBlockScroll = selectedProduct !== null || isCartOpen;
-        document.body.style.overflow = shouldBlockScroll ? "hidden" : "auto";
-
-        // cleanup la demontare
+        const block = selectedProduct !== null || isCartOpen;
+        document.body.style.overflow = block ? "hidden" : "auto";
         return () => {
             document.body.style.overflow = "auto";
         };
     }, [selectedProduct, isCartOpen]);
 
-    useEffect(() => {
-        if (selectedProduct) {
-            setIsAnimatingOut(false); // resetăm animația când se deschide
-        }
-    }, [selectedProduct]);
+    useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-    const handleClose = () => {
-        setIsAnimatingOut(true);
-        setTimeout(() => {
-            closeModal();
-        }, 300); // durata animatiei
-    };
+    // ----- categories -----
+    // Un produs marcat „ediție limitată" apare de două ori: în secțiunea
+    // „Ediție Limitată" (sus) și în categoria lui reală.
+    const grouped = useMemo(
+        () =>
+            products.reduce((acc, product) => {
+                const realCat = product.category || "Altele";
+                const catIsLimited = /edi[țt]ie limitat/i.test(realCat);
+                const push = (key) => (acc[key] ||= []).push(product);
+                if (!catIsLimited) push(realCat);
+                if (product.is_limited_edition === true || catIsLimited)
+                    push(LIMITED_EDITION_GROUP);
+                return acc;
+            }, {}),
+        [products],
+    );
 
-    const LIMITED_EDITION_GROUP = "Ediție Limitată";
+    const categories = useMemo(
+        () =>
+            [
+                ...CATEGORY_ORDER,
+                ...Object.keys(grouped).filter(
+                    (c) => !CATEGORY_ORDER.includes(c),
+                ),
+            ].filter((c) => grouped[c]?.length > 0),
+        [grouped],
+    );
 
-    const categoryOrder = [
-        LIMITED_EDITION_GROUP,
-        "Produse de Post",
-        "Langos",
-        "Kurtos Umplut",
-        "Kurtos",
-        "Băuturi",
-    ];
+    const sortedItems = (cat) =>
+        grouped[cat]
+            .slice()
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
-    // Grupează produsele pe categorii. Un produs marcat „ediție limitată"
-    // apare de două ori: o dată în secțiunea „Ediție Limitată" (sus) și o
-    // dată în categoria lui reală.
-    const grouped = products.reduce((acc, product) => {
-        const realCat = product.category || "Altele";
-        const catIsLimited = /edi[țt]ie limitat/i.test(realCat);
-        const push = (key) => {
-            if (!acc[key]) acc[key] = [];
-            acc[key].push(product);
-        };
-
-        if (!catIsLimited) {
-            push(realCat);
-        }
-        if (product.is_limited_edition === true || catIsLimited) {
-            push(LIMITED_EDITION_GROUP);
-        }
-
-        return acc;
-    }, {});
-
-    // Sortează categoriile în funcție de ordinea dorită
-    const categories = Object.keys(grouped).sort((a, b) => {
-        const indexA = categoryOrder.indexOf(a);
-        const indexB = categoryOrder.indexOf(b);
-        return (indexA === -1 ? 999 : indexA) - (indexB === -1 ? 999 : indexB);
-    });
-
-    // Sortează categoriile în funcție de ordine, dar elimină cele fără produse
-    const sortedCategories = [
-        ...categoryOrder,
-        ...Object.keys(grouped).filter((cat) => !categoryOrder.includes(cat)),
-    ].filter((cat) => grouped[cat]?.length > 0);
-
-    const closeModal = () => {
-        setSelectedProduct(null);
-        setSelectedOptions([]);
-    };
-
-    const getEffectivePrice = () => {
-        if (!selectedProduct) return 0;
-
-        const extras = extrasTotalBani(selectedOptions);
-
-        // The legacy "cu mușchi" price tier only applies to a bare option with
-        // no explicit price of its own (an "extra mușchi (4 lei)" uses the +4).
-        const hasMuschi = selectedOptions.some(
-            (opt) =>
-                (opt.toLowerCase().includes("mușchi") ||
-                    opt.toLowerCase().includes("muschi")) &&
-                parseOptionPrice(opt).priceBani === 0,
+    const searchResults = useMemo(() => {
+        const q = SEARCH_NORMALIZE(query.trim());
+        if (!q) return null;
+        return products.filter((p) =>
+            SEARCH_NORMALIZE(`${p.name} ${p.description}`).includes(q),
         );
-
-        if (Array.isArray(selectedProduct.prices)) {
-            // Caută by option dacă există
-            const basic = selectedProduct.prices.find(
-                (p) => p.metadata?.option?.toLowerCase() === "basic",
-            );
-
-            const withMuschi = selectedProduct.prices.find(
-                (p) => p.metadata?.option?.toLowerCase() === "with_muschi",
-            );
-
-            const selected = hasMuschi ? withMuschi : basic;
-
-            // Dacă nu are nici basic nici with_muschi, ia primul cu valoare > 0
-            const fallback = selectedProduct.prices.find(
-                (p) => p.unit_amount > 0,
-            );
-
-            return (
-                (selected?.unit_amount ?? fallback?.unit_amount ?? 0) + extras
-            );
-        }
-
-        return (selectedProduct.price || 0) + extras;
-    };
+    }, [products, query]);
 
     useEffect(() => {
-        const handleScroll = () => {
-            const scrollPosition = window.scrollY + 180; // + offset
-
-            let current = null;
-
+        const onScroll = () => {
+            let current = categories[0] || "";
             for (const cat of categories) {
                 const el = categoryRefs.current[cat];
-                if (el) {
-                    const top = el.offsetTop;
-                    if (scrollPosition >= top) {
-                        current = cat;
-                    }
-                }
+                if (el && el.getBoundingClientRect().top - 190 <= 0)
+                    current = cat;
             }
-
-            if (current !== selectedCategory) {
-                setSelectedCategory(current);
-            }
+            setActiveCategory(current);
         };
+        onScroll();
+        window.addEventListener("scroll", onScroll, { passive: true });
+        return () => window.removeEventListener("scroll", onScroll);
+    }, [categories]);
 
-        window.addEventListener("scroll", handleScroll);
-        return () => window.removeEventListener("scroll", handleScroll);
-    }, [categories, selectedCategory]);
-
-    const addToCart = (product, options = []) => {
-        const optionDesc = options.join(", ");
-        const cartKey = `${product.id}-${optionDesc}`;
-
-        const extras = extrasTotalBani(options);
-
-        const hasMuschi = options.some(
-            (opt) =>
-                (opt.toLowerCase().includes("mușchi") ||
-                    opt.toLowerCase().includes("muschi")) &&
-                parseOptionPrice(opt).priceBani === 0,
+    // keep the active pill in view on small screens
+    useEffect(() => {
+        const pill = navRef.current?.querySelector(
+            `[data-cat="${activeCategory}"]`,
         );
+        pill?.scrollIntoView({
+            block: "nearest",
+            inline: "center",
+            behavior: "smooth",
+        });
+    }, [activeCategory]);
 
-        let basePrice = 0;
-
-        if (Array.isArray(product.prices)) {
-            const basic = product.prices.find(
-                (p) => p.metadata?.option?.toLowerCase() === "basic",
-            );
-
-            const withMuschi = product.prices.find(
-                (p) => p.metadata?.option?.toLowerCase() === "with_muschi",
-            );
-
-            const selected = hasMuschi ? withMuschi : basic;
-            const fallback = product.prices.find((p) => p.unit_amount > 0);
-
-            basePrice = selected?.unit_amount ?? fallback?.unit_amount ?? 0;
-        } else {
-            basePrice = product.price || 0;
-        }
-
-        basePrice += extras;
-
-        setCartItems((prev) => {
-            const existing = prev.find((item) => item.cartKey === cartKey);
-            if (existing) {
-                return prev.map((item) =>
-                    item.cartKey === cartKey
-                        ? { ...item, qty: item.qty + 1 }
-                        : item,
-                );
-            } else {
-                return [
-                    ...prev,
-                    {
-                        ...product,
-                        option: optionDesc,
-                        cartKey,
-                        qty: 1,
-                        price: basePrice,
-                        name: product.name,
-                    },
-                ];
-            }
+    const scrollToCategory = (cat) => {
+        setQuery("");
+        const el = categoryRefs.current[cat];
+        if (!el) return;
+        window.scrollTo({
+            top: el.getBoundingClientRect().top + window.scrollY - 175,
+            behavior: "smooth",
         });
     };
 
-    const openCart = () => {
-        setShowCart(true);
-        setTimeout(() => setIsCartOpen(true), 10); // trigger animation
+    const scrollToMenu = () => {
+        const el = document.getElementById("meniu");
+        if (el)
+            window.scrollTo({
+                top: el.getBoundingClientRect().top + window.scrollY - 110,
+                behavior: "smooth",
+            });
     };
 
-    const closeCart = () => {
-        setIsCartOpen(false);
-        setCaptchaToken(null); // widgetul dispare odată cu modalul
-        setTimeout(() => setShowCart(false), 300); // așteptăm animatia
+    // ----- cart -----
+    const showAdded = (name) => {
+        clearTimeout(toastTimer.current);
+        setAddedToast(name);
+        toastTimer.current = setTimeout(() => setAddedToast(null), 3500);
     };
 
-    // Un token merge o singură dată, deci după un eșec trebuie bifat din nou.
-    const resetCaptcha = () => {
-        captchaRef.current?.reset();
-        setCaptchaToken(null);
+    const addToCart = (product, options = [], qty = 1) => {
+        const optionDesc = options.join(", ");
+        const cartKey = `${product.id}-${optionDesc}`;
+        const price = unitPrice(product, options);
+
+        setCartItems((prev) => {
+            const existing = prev.find((i) => i.cartKey === cartKey);
+            if (existing) {
+                return prev.map((i) =>
+                    i.cartKey === cartKey ? { ...i, qty: i.qty + qty } : i,
+                );
+            }
+            return [
+                ...prev,
+                {
+                    id: product.id,
+                    name: product.name,
+                    image: product.image,
+                    option: optionDesc,
+                    cartKey,
+                    qty,
+                    price,
+                },
+            ];
+        });
+        showAdded(product.name);
     };
 
-    const updateQuantity = (cartKey, delta) => {
+    const quickAdd = (product) => {
+        if (product.options?.length) openProduct(product);
+        else addToCart(product);
+    };
+
+    const updateQuantity = (cartKey, delta) =>
         setCartItems((prev) =>
             prev
-                .map((item) =>
-                    item.cartKey === cartKey
-                        ? { ...item, qty: item.qty + delta }
-                        : item,
+                .map((i) =>
+                    i.cartKey === cartKey ? { ...i, qty: i.qty + delta } : i,
                 )
-                .filter((item) => item.qty > 0),
+                .filter((i) => i.qty > 0),
         );
+
+    const openCart = () => {
+        setAddedToast(null);
+        setIsCartOpen(true);
+    };
+    const closeCart = useCallback(() => {
+        setIsCartOpen(false);
+        setCaptchaToken(null);
+    }, []);
+
+    // ----- product modal -----
+    const openProduct = (product) => {
+        setSelectedProduct(product);
+        setSelectedOptions([]);
+        setModalQty(1);
+        setIsAnimatingOut(false);
+    };
+    const closeProduct = () => {
+        setIsAnimatingOut(true);
+        setTimeout(() => {
+            setSelectedProduct(null);
+            setSelectedOptions([]);
+        }, 300);
+    };
+    const toggleOption = (opt) => {
+        if (selectedProduct.isSingleOption) {
+            setSelectedOptions([opt]);
+        } else {
+            setSelectedOptions((prev) =>
+                prev.includes(opt)
+                    ? prev.filter((o) => o !== opt)
+                    : [...prev, opt],
+            );
+        }
     };
 
-    // Publishable key comes from .env (VITE_STRIPE_KEY); falls back to the
-    // live key so existing production builds keep working until env is set.
-    const stripePromise = loadStripe(
-        import.meta.env.VITE_STRIPE_KEY ??
-            "pk_live_51RWwVcGrsyEky6rcB0YtwifR8JwxQenPKJx1YS0iYlsZTGJiywebGqnJlZdBl1c9f1j5FD48FGLx974zydC2fUjc00WYdqKaNi",
-    );
-
-    const subtotal = cartItems.reduce(
-        (sum, item) => sum + item.price * item.qty,
-        0,
-    );
-
-    // dacă e ridicare personală => transport 0
-    const isPickup = formData.deliveryType === "ridicare";
-
+    // ----- totals (a preview; the server recomputes them) -----
+    const subtotal = cartItems.reduce((sum, i) => sum + i.price * i.qty, 0);
     const discountedSubtotal = subtotal * ((100 - discount) / 100);
-    const transportFee = isPickup ? 0 : discountedSubtotal >= 8000 ? 0 : 1800;
-
+    const transportFee = isPickup
+        ? 0
+        : discountedSubtotal >= FREE_DELIVERY_FROM
+          ? 0
+          : TRANSPORT_FEE;
     const total = discountedSubtotal + transportFee;
+    const totalItemCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
 
     const applyPromoCode = async () => {
         try {
@@ -575,21 +488,36 @@ export default function ShopPage() {
                 },
                 body: JSON.stringify({ code: promoCode }),
             });
-
             const data = await res.json();
-            console.log("REZ promo:", data);
-
             if (data.valid) {
                 setDiscount(data.discount);
-                setPromoStatus(`Cod valid: -${data.discount}%`);
+                setPromoStatus(`Cod aplicat: −${data.discount}%`);
             } else {
                 setDiscount(0);
-                setPromoStatus("Cod invalid");
+                setPromoStatus("Codul nu este valid.");
             }
         } catch (error) {
-            setPromoStatus("Eroare la validare cod");
+            setPromoStatus("Nu am putut verifica codul.");
             console.error("Promo code validation error:", error);
         }
+    };
+
+    // ----- checkout -----
+    // Publishable key comes from .env (VITE_STRIPE_KEY); falls back to the
+    // live key so existing production builds keep working until env is set.
+    const stripePromise = useMemo(
+        () =>
+            loadStripe(
+                import.meta.env.VITE_STRIPE_KEY ??
+                    "pk_live_51RWwVcGrsyEky6rcB0YtwifR8JwxQenPKJx1YS0iYlsZTGJiywebGqnJlZdBl1c9f1j5FD48FGLx974zydC2fUjc00WYdqKaNi",
+            ),
+        [],
+    );
+
+    // Un token merge o singură dată, deci după un eșec trebuie bifat din nou.
+    const resetCaptcha = () => {
+        captchaRef.current?.reset();
+        setCaptchaToken(null);
     };
 
     // Prețurile, discountul și transportul se calculează pe server, din
@@ -612,215 +540,105 @@ export default function ShopPage() {
                 })),
                 context: "magazin",
                 promoCode: promoCode.trim(),
-                orderData: formData,
+                orderData: {
+                    ...formData,
+                    scheduledDate: formData.scheduledDate || today,
+                },
                 recaptchaToken: captchaToken,
             }),
         });
 
-    // Serverul salvează comanda și trimite emailurile.
-    const placeCashOrder = async () => {
-        const fail = (message) => {
-            resetCaptcha();
-            setFormErrors({
-                general:
-                    message ||
-                    "Nu am putut trimite comanda. Te rugăm să încerci din nou.",
-            });
-        };
+    const fail = (message, fallback) => {
+        resetCaptcha();
+        setCheckoutError(message || fallback);
+    };
 
+    const placeCashOrder = async () => {
         try {
             const response = await postOrder("/place-cash-order");
             if (response.ok) {
-                showOrderPlaced();
+                localStorage.removeItem(CART_KEY);
+                setIsCartOpen(false);
+                setOrderPlaced(true);
+                setTimeout(() => window.location.reload(), 4000);
             } else {
                 const data = await response.json().catch(() => ({}));
-                fail(data.error);
+                fail(
+                    data.error,
+                    "Nu am putut trimite comanda. Te rugăm să încerci din nou.",
+                );
             }
         } catch (error) {
             console.error("Cash order error:", error);
-            fail();
+            fail(
+                null,
+                "Nu am putut trimite comanda. Te rugăm să încerci din nou.",
+            );
         }
     };
 
     const startCardPayment = async () => {
-        const fail = (message) => {
-            resetCaptcha();
-            setFormErrors({
-                general:
-                    message ||
-                    "Nu am putut porni plata. Te rugăm să încerci din nou.",
-            });
-        };
-
         try {
             const response = await postOrder("/create-checkout-session");
-
             const session = await response.json();
             if (session.id) {
+                // the success page empties this cart once Stripe confirms
+                localStorage.setItem("osu_paying_cart", CART_KEY);
                 const stripe = await stripePromise;
-                stripe.redirectToCheckout({ sessionId: session.id });
+                await stripe.redirectToCheckout({ sessionId: session.id });
             } else {
-                fail(session.error);
+                fail(
+                    session.error,
+                    "Nu am putut porni plata. Te rugăm să încerci din nou.",
+                );
             }
         } catch (error) {
             console.error("Checkout error:", error);
-            fail();
+            fail(null, "Nu am putut porni plata. Te rugăm să încerci din nou.");
         }
     };
 
     const handleCheckout = async () => {
-        if (
-            !formData.name ||
-            !formData.phone ||
-            !formData.email ||
-            !formData.deliveryType ||
-            !formData.paymentMethod ||
-            (formData.deliveryType === "livrare" &&
-                (!formData.street || !formData.city))
-        ) {
-            setFormErrors({
-                general: "Te rugăm să completezi toate câmpurile obligatorii.",
-            });
-            return;
-        }
-
+        setCheckoutError("");
         if (!captchaToken) {
-            setFormErrors({
-                general: "Te rugăm să confirmi că nu ești robot.",
-            });
+            setCheckoutError("Te rugăm să confirmi că nu ești robot.");
             return;
         }
-
-        if (
-            formData.scheduledTime !== "Cât mai curând" &&
-            (!formData.scheduledDate || !formData.scheduledTime)
-        ) {
-            setFormErrors({
-                general:
-                    "Te rugăm să selectezi o dată și o oră pentru livrare.",
-            });
-            return;
-        }
-
         // Al doilea click ar refolosi tokenul și ar fi refuzat.
         if (placingOrder.current) return;
         placingOrder.current = true;
-
+        setSubmitting(true);
         try {
-            if (formData.paymentMethod === "cash") {
-                await placeCashOrder();
-            } else {
-                await startCardPayment();
-            }
+            if (formData.paymentMethod === "cash") await placeCashOrder();
+            else await startCardPayment();
         } finally {
             placingOrder.current = false;
+            setSubmitting(false);
         }
     };
 
-    const toggleOption = (option) => {
-        setSelectedOptions((prev) =>
-            prev.includes(option)
-                ? prev.filter((opt) => opt !== option)
-                : [...prev, option],
-        );
+    const timeOptions = (date, deliveryType) => {
+        const all =
+            deliveryType === "ridicare"
+                ? [...slots(0, STORE.closesAt - 1), ...slots(STORE.opensAt, 23)]
+                : slots(DELIVERY_START, DELIVERY_LAST_SLOT);
+        if (date !== today) return all;
+        const current = new Date().toTimeString().slice(0, 5);
+        return all.filter((t) => t > current);
     };
 
-    const showOrderPlaced = () => {
-        setOrderSuccessMessage("✅ Comanda a fost trimisă cu succes!");
-        localStorage.removeItem("osu_cart");
-        closeCart(false);
+    // ----- hero picks: one of each kind, from the live menu -----
+    const heroPicks = ["Kurtos Umplut", "Langos", "Kurtos"]
+        .map((cat) => grouped[cat] && sortedItems(cat)[0])
+        .filter(Boolean);
 
-        setTimeout(() => {
-            setOrderSuccessMessage("");
-            window.location.reload();
-        }, 4000); // mesajul dispare după 4 secunde
-    };
+    const month = now.getMonth();
+    const isCozonacSeason =
+        month === 10 || (month === 11 && now.getDate() <= 24);
+    const isWinter = month === 11 || month === 0;
 
-    const handleCategoryClick = (cat) => {
-        const element = categoryRefs.current[cat];
-        if (element) {
-            const offset = 170;
-            const top =
-                element.getBoundingClientRect().top +
-                window.pageYOffset -
-                offset;
-
-            window.scrollTo({
-                top,
-                behavior: "smooth",
-            });
-        }
-    };
-
-    const totalItemCount = cartItems.reduce((sum, item) => sum + item.qty, 0);
-
-    const form = useRef();
-
-    const sendEmail = (e) => {
-        e.preventDefault();
-
-        const formEl = form.current;
-        const name = formEl.user_name.value.trim();
-        const email = formEl.user_email.value.trim();
-        const phone = formEl.user_phone.value.trim();
-        const message = formEl.message.value.trim();
-
-        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-        const isValidPhone = /^0\d{9}$/.test(phone); // Număr românesc
-
-        if (!isValidEmail) {
-            setContactStatus({
-                message: "Adresa de email nu este validă.",
-                success: false,
-            });
-            return;
-        }
-
-        if (!isValidPhone) {
-            setContactStatus({
-                message:
-                    "Numărul de telefon trebuie să aibă 10 cifre și să înceapă cu 0.",
-                success: false,
-            });
-            return;
-        }
-
-        emailjs
-            .sendForm(
-                "service_p8d703k",
-                "template_lfv6klb",
-                formEl,
-                "BGDnmfh9gasmMLC2U",
-            )
-            .then(
-                () => {
-                    setContactStatus({
-                        message: "Mesaj trimis cu succes!",
-                        success: true,
-                    });
-                    formEl.reset();
-                },
-                (error) => {
-                    console.error("EmailJS error:", error);
-                    setContactStatus({
-                        message: "Eroare la trimiterea mesajului.",
-                        success: false,
-                    });
-                },
-            );
-    };
-
-    function generateTimeOptionsDynamic(selectedDate) {
-        const slots = generateTimeOptions(10, LAST_SLOT_HOUR, 30);
-
-        // azi rămân doar orele care n-au trecut
-        if (selectedDate === today) {
-            const currentTime = new Date().toTimeString().slice(0, 5);
-            return slots.filter((time) => time > currentTime);
-        }
-
-        return slots;
-    }
+    const grid =
+        "grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-4";
 
     return (
         <SiteLayout
@@ -828,1182 +646,522 @@ export default function ShopPage() {
             subtotal={subtotal}
             setIsCartOpen={openCart}
         >
-            {/* Mobile – Categorii cu scroll orizontal și fundal verde */}
-            <div className="block md:hidden overflow-x-auto whitespace-nowrap px-4 py-3 bg-emerald-800 sticky top-[100px] z-30">
-                {categories.map((cat) => (
-                    <button
-                        key={cat}
-                        onClick={() => handleCategoryClick(cat)}
-                        className={`inline-block mr-4 text-sm font-medium uppercase ${
-                            selectedCategory === cat
-                                ? "text-white font-bold"
-                                : "text-gray-300"
-                        }`}
-                    >
-                        {cat}
-                    </button>
-                ))}
-            </div>
-            <main className="max-w-6xl mx-auto py-10 md:px-6 pt-[120px] md:pt-[130px]">
-                <div className="max-w-6xl mx-auto px-4 md:px-0 md:pb-10">
-                    {/* Rounded container only */}
+            <main className="max-w-6xl mx-auto pt-[112px] md:pt-[124px] pb-12">
+                {/* ---------------- HERO ---------------- */}
+                <section className="relative overflow-hidden md:mx-6 md:mt-4 md:rounded-3xl bg-[#194039] text-[#fbf5ea] shadow-xl">
                     <div
-                        className="relative overflow-hidden rounded-2xl group w-full select-none touch-pan-y"
-                        onTouchStart={handleTouchStart}
-                        onTouchMove={handleTouchMove}
-                        onTouchEnd={handleTouchEnd}
-                    >
-                        {/* Track */}
-                        <div
-                            className="flex transition-transform duration-700 ease-in-out"
-                            style={{
-                                transform: `translateX(-${current * 100}%)`,
-                            }}
-                        >
-                            {slides.map((s) => {
-                                const hasCTA = Boolean(s.ctaHref || s.ctaLabel);
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[radial-gradient(ellipse_at_80%_60%,rgba(255,196,110,0.25),transparent_55%),radial-gradient(ellipse_at_10%_0%,rgba(242,71,56,0.2),transparent_45%)]"
+                    />
+                    {isWinter && <Snowfall count={24} />}
+                    <FolkBand
+                        id="folk-shop-top"
+                        className="relative opacity-80"
+                    />
 
-                                const handleCTA = (e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
+                    <div className="relative grid grid-cols-1 items-center gap-6 px-5 py-8 md:grid-cols-2 md:px-10 md:py-12">
+                        <div className="text-center md:text-left">
+                            <span
+                                className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold ${storeOpen ? "bg-emerald-400/20 text-emerald-200" : "bg-white/10 text-white/80"}`}
+                            >
+                                <span
+                                    className={`h-2 w-2 rounded-full ${storeOpen ? "animate-pulse bg-emerald-300" : "bg-white/50"}`}
+                                />
+                                {storeOpen
+                                    ? `Deschis acum · până la 0${STORE.closesAt}:00`
+                                    : `Închis · deschidem la 0${STORE.opensAt}:00`}
+                            </span>
+                            <h1 className="mt-4 text-4xl sm:text-5xl font-bold leading-[1.05] tracking-tight">
+                                Kurtos și langoși,
+                                <span className="block text-[#ffcf7a]">
+                                    calzi și pufoși
+                                </span>
+                            </h1>
+                            <p className="mt-4 text-sm md:text-lg text-[#fbf5ea]/85">
+                                Copți pe loc la {STORE.place}, în {STORE.city}.
+                                Ți-i aducem acasă sau treci tu pe la noi.
+                            </p>
+                            <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row md:justify-start sm:justify-center">
+                                <button
+                                    type="button"
+                                    onClick={scrollToMenu}
+                                    className="cozo-shine rounded-full bg-[#f24738] px-7 py-3 font-bold text-white shadow-lg transition hover:scale-[1.03]"
+                                >
+                                    Comandă acum
+                                </button>
+                                <a
+                                    href={STORE.phoneHref}
+                                    className="flex items-center gap-2 rounded-full px-5 py-3 font-bold ring-2 ring-[#fbf5ea]/50 transition hover:bg-white/10"
+                                >
+                                    <Icon d={ICONS.phone} className="h-5 w-5" />
+                                    {STORE.phone}
+                                </a>
+                            </div>
+                        </div>
 
-                                    if (s.ctaHref?.startsWith("#")) {
-                                        // smooth scroll to section
-                                        const target = document.querySelector(
-                                            s.ctaHref,
-                                        );
-                                        if (target) {
-                                            const offset = 100; // adjust if you have a fixed navbar
-                                            const top =
-                                                target.getBoundingClientRect()
-                                                    .top +
-                                                window.scrollY -
-                                                offset;
-                                            window.scrollTo({
-                                                top,
-                                                behavior: "smooth",
-                                            });
-                                        }
-                                    } else if (s.ctaHref) {
-                                        // normal navigation
-                                        window.location.href = s.ctaHref;
-                                    }
-                                };
-
+                        <div className="relative mx-auto h-56 w-full max-w-md sm:h-72">
+                            {heroPicks.map((p, i) => {
+                                const pos = [
+                                    "left-0 top-6 w-[46%]",
+                                    "left-[27%] top-0 z-10 w-[50%]",
+                                    "right-0 top-10 w-[42%]",
+                                ][i];
                                 return (
-                                    <a
-                                        key={s.id}
-                                        href={s.link}
-                                        className="min-w-full basis-full shrink-0 block relative"
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() => openProduct(p)}
+                                        className={`absolute ${pos} focus:outline-none`}
+                                        aria-label={p.name}
                                     >
-                                        <div className="relative w-full h-[58vw] sm:h-[48vw] md:h-[420px] lg:h-[480px]">
+                                        <div
+                                            className="cozo-float aspect-square overflow-hidden rounded-full bg-white shadow-2xl ring-4 ring-white/20"
+                                            style={{
+                                                animationDelay: `${i * 0.8}s`,
+                                            }}
+                                        >
                                             <img
-                                                src={s.img}
-                                                alt={s.title}
-                                                className="absolute inset-0 w-full h-full object-cover"
+                                                src={p.image}
+                                                alt={p.name}
+                                                className="h-full w-full object-contain transition duration-300 hover:scale-105"
                                             />
-                                            <div className="absolute inset-0 bg-black/30" />
-
-                                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-white px-3 sm:px-4">
-                                                {s.variant === "cozonaci" ? (
-                                                    <>
-                                                        <span className="inline-block bg-red-600/90 text-white text-xs sm:text-sm font-bold px-3 py-1 rounded-full mb-3">
-                                                            EDIȚIE LIMITATĂ
-                                                        </span>
-                                                        <h1 className="text-lg sm:text-2xl md:text-4xl font-bold mb-2 drop-shadow">
-                                                            {s.title}
-                                                        </h1>
-                                                        <p className="text-xs sm:text-sm md:text-base opacity-95">
-                                                            {s.subtitle}
-                                                        </p>
-                                                        {hasCTA && (
-                                                            <button
-                                                                onClick={
-                                                                    handleCTA
-                                                                }
-                                                                className="mt-8 px-5 py-2 rounded-md font-bold bg-emerald-800 hover:bg-red-500 transition hidden md:block"
-                                                            >
-                                                                {s.ctaLabel ||
-                                                                    "Află mai mult"}
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <h1 className="text-lg sm:text-xl md:text-4xl font-bold mb-1 sm:mb-2 drop-shadow">
-                                                            {s.title}
-                                                        </h1>
-                                                        <h2 className="text-xs sm:text-sm md:text-base opacity-95 leading-snug">
-                                                            {s.subtitle}
-                                                        </h2>
-                                                        {hasCTA && (
-                                                            <button
-                                                                onClick={
-                                                                    handleCTA
-                                                                }
-                                                                className="mt-8 px-4 py-2 rounded-md font-semibold bg-red-600 hover:bg-red-700 transition hidden md:block"
-                                                            >
-                                                                {s.ctaLabel}
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                )}
-                                            </div>
                                         </div>
-                                    </a>
+                                    </button>
                                 );
                             })}
-                        </div>
-
-                        {/* Subtle, contextual arrows (outside links) */}
-                        {hasPrev && (
-                            <button
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    prev();
-                                }}
-                                aria-label="Previous slide"
-                                className="absolute left-2 sm:left-3 md:left-5 top-1/2 -translate-y-1/2 z-20
-                       text-white/70 hover:text-white
-                       bg-white/10 hover:bg-white/20
-                       opacity-60 group-hover:opacity-100
-                       p-2 rounded-full backdrop-blur-sm transition hidden md:block"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    className="w-5 h-5 md:w-6 md:h-6"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M15.75 19.5 8.25 12l7.5-7.5"
-                                    />
-                                </svg>
-                            </button>
-                        )}
-
-                        {hasNext && (
-                            <button
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    next();
-                                }}
-                                aria-label="Next slide"
-                                className="absolute right-2 sm:right-3 md:right-5 top-1/2 -translate-y-1/2 z-20
-                       text-white/70 hover:text-white
-                       bg-white/10 hover:bg-white/20
-                       opacity-60 group-hover:opacity-100
-                       p-2 rounded-full backdrop-blur-sm transition hidden md:block"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    className="w-5 h-5 md:w-6 md:h-6"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="m8.25 4.5 7.5 7.5-7.5 7.5"
-                                    />
-                                </svg>
-                            </button>
-                        )}
-
-                        {/* Dots */}
-                        <div className="absolute bottom-2 sm:bottom-3 left-0 right-0 flex justify-center gap-2 z-20">
-                            {slides.map((_, i) => (
-                                <button
-                                    key={i}
-                                    onClick={(e) => {
-                                        e.preventDefault();
-                                        setCurrent(i);
-                                    }}
-                                    aria-label={`Go to slide ${i + 1}`}
-                                    className={`h-2.5 rounded-full transition-all ${
-                                        current === i
-                                            ? "w-6 bg-white"
-                                            : "w-2.5 bg-white/50 hover:bg-white/70"
-                                    }`}
-                                />
-                            ))}
+                            <FolkStar className="cozo-twinkle absolute -right-1 -top-2 h-6 w-6 text-[#ffcf7a]" />
+                            <FolkStar
+                                className="cozo-twinkle absolute bottom-2 left-2 h-5 w-5 text-[#f24738]"
+                                style={{ animationDelay: "1.1s" }}
+                            />
                         </div>
                     </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
-                    {/* Categories (left column) */}
-                    <div className="md:col-span-1 hidden md:block">
-                        <div className="sticky top-[130px] space-y-2 ml-10">
+                    <FolkBand
+                        id="folk-shop-bottom"
+                        className="relative opacity-80"
+                    />
+                </section>
+
+                {/* ---------------- SEASONAL ---------------- */}
+                {isCozonacSeason && (
+                    <a
+                        href="/editie-speciala"
+                        className="group relative mx-4 mt-6 flex items-center gap-4 overflow-hidden rounded-3xl bg-gradient-to-r from-[#f24738] to-[#b8261b] p-4 text-white shadow-lg md:mx-6 md:p-6"
+                    >
+                        <img
+                            src="/img/cozonaci-pachet.webp"
+                            alt="Cozonacii lui Oșu de Crăciun"
+                            className="h-24 w-24 shrink-0 object-contain drop-shadow-xl transition duration-500 group-hover:scale-110 group-hover:-rotate-3 md:h-32 md:w-32"
+                        />
+                        <div className="flex-1">
+                            <span className="text-xs font-bold uppercase tracking-widest text-[#ffcf7a]">
+                                Ediția de Crăciun
+                            </span>
+                            <p className="text-lg md:text-2xl font-bold leading-tight">
+                                Cozonacii lui Oșu au venit!
+                            </p>
+                            <p className="mt-0.5 text-sm text-white/85">
+                                4 arome, toți înveliți în ciocolată · de la
+                                39,90 lei
+                            </p>
+                        </div>
+                        <span className="hidden shrink-0 items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-[#c22d22] transition group-hover:scale-105 sm:flex">
+                            Comandă
+                            <Icon
+                                d={ICONS.arrow}
+                                className="h-4 w-4"
+                                strokeWidth={2}
+                            />
+                        </span>
+                    </a>
+                )}
+
+                {/* ---------------- INFO STRIP ---------------- */}
+                <section className="mx-4 mt-6 grid grid-cols-2 gap-2 md:mx-6 md:grid-cols-4 md:gap-3">
+                    {[
+                        {
+                            icon: ICONS.truck,
+                            title: lei(TRANSPORT_FEE),
+                            text: "livrare",
+                        },
+                        {
+                            icon: ICONS.gift,
+                            title: "Gratuit",
+                            text: `livrare peste ${FREE_DELIVERY_FROM / 100} lei`,
+                        },
+                        {
+                            icon: ICONS.clock,
+                            title: "45–55 min",
+                            text: "timp de livrare",
+                        },
+                        {
+                            icon: ICONS.store,
+                            title: STORE.hours,
+                            text: "deschis zilnic",
+                        },
+                    ].map((b) => (
+                        <div
+                            key={b.text}
+                            className="flex items-center gap-3 rounded-2xl bg-[#fbf5ea] p-3 ring-1 ring-[#eadfc9]"
+                        >
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#194039] text-[#fbf5ea]">
+                                <Icon d={b.icon} className="h-5 w-5" />
+                            </span>
+                            <span className="leading-tight">
+                                <strong className="block text-sm text-[#194039]">
+                                    {b.title}
+                                </strong>
+                                <span className="text-xs text-gray-600">
+                                    {b.text}
+                                </span>
+                            </span>
+                        </div>
+                    ))}
+                </section>
+                <p className="mx-4 mt-3 text-center text-xs text-gray-500 md:mx-6">
+                    Livrăm în {STORE.deliveryCities.slice(0, -1).join(", ")} și{" "}
+                    {STORE.deliveryCities.at(-1)}.
+                </p>
+
+                {/* ---------------- MENU ---------------- */}
+                <div
+                    id="meniu"
+                    className="sticky top-[100px] z-30 mt-8 border-y border-gray-100 bg-white/95 backdrop-blur md:top-[100px]"
+                >
+                    <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
+                        <div
+                            ref={navRef}
+                            className="flex flex-1 gap-2 overflow-x-auto scrollbar-hide"
+                        >
                             {categories.map((cat) => (
                                 <button
                                     key={cat}
-                                    onClick={() => handleCategoryClick(cat)}
-                                    className={`w-full text-left  px-2 py-1 text-gray-500 hover:text-black uppercase ${
-                                        selectedCategory === cat
-                                            ? "text-black font-semibold"
-                                            : ""
+                                    data-cat={cat}
+                                    type="button"
+                                    onClick={() => scrollToCategory(cat)}
+                                    className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition ${
+                                        activeCategory === cat && !searchResults
+                                            ? "bg-[#194039] text-white shadow"
+                                            : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                                     }`}
                                 >
                                     {cat}
                                 </button>
                             ))}
-                            <button
-                                onClick={() => handleCategoryClick("Locatie")}
-                                className="w-full text-left px-2 py-1 text-gray-500 hover:text-black uppercase"
-                            >
-                                Locație
-                            </button>
-                            <button
-                                onClick={() => handleCategoryClick("Contact")}
-                                className="w-full text-left px-2 py-1 text-gray-500 hover:text-black uppercase"
-                            >
-                                Contact
-                            </button>
                         </div>
+                        <label className="relative hidden shrink-0 md:block">
+                            <Icon
+                                d={ICONS.search}
+                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                            />
+                            <input
+                                type="search"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                placeholder="Caută în meniu"
+                                className="w-52 rounded-full border-gray-200 bg-gray-50 py-2 pl-9 pr-3 text-sm focus:border-[#194039] focus:ring-[#194039]/20"
+                            />
+                        </label>
                     </div>
-                    <div className="md:col-span-3 space-y-10">
-                        {/* Delivery info */}
-                        <div className="grid grid-cols-2 divide-x divide-gray-300 mt-6 text-center font-bold text-gray-400 px-4 md:px-0">
-                            <div className="flex flex-col items-center justify-center text-sm">
-                                <span className="text-lg text-black">
-                                    18.00 RON
-                                </span>
-                                <span className="text-xs">livrare</span>
-                            </div>
-                            <div className="flex flex-col items-center justify-center text-sm">
-                                <span className="text-lg text-black">
-                                    45–55
-                                </span>
-                                <span className="text-xs">min</span>
-                            </div>
-                        </div>
-                        <div>
-                            <h1 className="text-sm md:text-md text-center mt-6 px-4 md:px-0">
-                                Livrare în: Brașov, Ghimbav, Cristian, Sânpetru,
-                                Stupini și Hărman
-                            </h1>
-                        </div>
-                        {/* Scrollable promo cards */}
-                        <div className="mt-6 overflow-x-auto scrollbar-hide px-4 md:px-0">
-                            <div className="flex space-x-2 md:space-x-4 md:px-0">
-                                {/* Card 1: Livrare gratuită */}
-                                <div className="flex items-center bg-gray-100 rounded-2xl p-4 md:min-w-[310px] min-w-[260px] relative pl-24">
-                                    <img
-                                        src="/img/deliver.png" // <- înlocuiește cu calea reală
-                                        alt="Delivery"
-                                        className=" h-20 object-contain absolute left-0 bottom-0"
-                                    />
-                                    <div className="text-left">
-                                        <p className="text-sm font-bold text-gray-800">
-                                            RON 0.00 livrare
-                                        </p>
-                                        <p className="text-sm text-gray-700">
-                                            la comenzile de peste 80 de lei
-                                        </p>
-                                    </div>
-                                </div>
+                    <label className="relative block px-4 pb-2.5 md:hidden">
+                        <Icon
+                            d={ICONS.search}
+                            className="pointer-events-none absolute left-7 top-[18px] h-4 w-4 -translate-y-1/2 text-gray-400"
+                        />
+                        <input
+                            type="search"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder="Caută în meniu"
+                            className="w-full rounded-full border-gray-200 bg-gray-50 py-2 pl-9 pr-3 text-sm focus:border-[#194039] focus:ring-[#194039]/20"
+                        />
+                    </label>
+                </div>
 
-                                {/* Card 2: Comenzi telefonice */}
-                                <div className="flex items-center bg-gray-100 rounded-2xl p-4 md:min-w-[310px] min-w-[260px] relative pl-24">
-                                    <img
-                                        src="/img/leaf.png" // <- înlocuiește cu calea reală
-                                        alt="Discount"
-                                        className=" h-20 object-contain absolute left-0 bottom-0"
-                                    />
-                                    <div className="text-left">
-                                        <p className="text-sm font-bold text-gray-800">
-                                            Comenzi telefonice
-                                        </p>
-                                        <p className="text-sm text-gray-700">
-                                            0723 758 663
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <h2
-                            id="maijos"
-                            className="text-2xl md:text-3xl font-bold text-center mb-10"
-                        >
-                            Produse disponibile
-                        </h2>
-
-                        {sortedCategories.map((category) => {
-                            const items = grouped[category];
-
-                            return (
+                <div className="px-4 pt-6 md:px-6">
+                    {products.length === 0 && (
+                        <div className={grid}>
+                            {Array.from({ length: 8 }, (_, i) => (
                                 <div
-                                    key={category}
-                                    ref={(el) =>
-                                        (categoryRefs.current[category] = el)
-                                    }
-                                >
-                                    <h2 className="text-xl font-bold mb-4 mx-4">
-                                        {category}
-                                    </h2>
-                                    <div className="grid grid-cols-1 sm:grid-cols-1 gap-0 mx-2">
-                                        {items
-                                            .slice()
-                                            .sort(
-                                                (a, b) =>
-                                                    (a.sort_order ?? 0) -
-                                                    (b.sort_order ?? 0),
-                                            )
-                                            .map((product) => {
-                                                let displayPrice =
-                                                    product.price;
-
-                                                if (
-                                                    Array.isArray(
-                                                        product.prices,
-                                                    )
-                                                ) {
-                                                    const basic =
-                                                        product.prices.find(
-                                                            (p) =>
-                                                                p.metadata
-                                                                    ?.option ===
-                                                                "basic",
-                                                        );
-                                                    if (basic) {
-                                                        displayPrice =
-                                                            basic.unit_amount;
-                                                    }
-                                                }
-
-                                                return (
-                                                    <div
-                                                        key={product.id}
-                                                        className="flex flex-row m-2 bg-white border border-gray-200 rounded-lg min-h-[160px] shadow-md md:shadow-none hover:shadow-md transition"
-                                                        onClick={() =>
-                                                            setSelectedProduct(
-                                                                product,
-                                                            )
-                                                        }
-                                                    >
-                                                        {/* Stânga: Text */}
-                                                        <div className="flex flex-col md:py-4 justify-between md:flex-[0.9] flex-1 md:px-4 py-2 pl-3">
-                                                            <div>
-                                                                <h3 className="text-md font-bold mb-1">
-                                                                    {
-                                                                        product.name
-                                                                    }
-                                                                </h3>
-                                                                {product.description && (
-                                                                    <p className="text-gray-600 text-xs italic mb-2">
-                                                                        {product
-                                                                            .description
-                                                                            .length >
-                                                                        50
-                                                                            ? product.description.slice(
-                                                                                  0,
-                                                                                  50,
-                                                                              ) +
-                                                                              "..."
-                                                                            : product.description}
-                                                                    </p>
-                                                                )}
-                                                                <p className="text-gray-600 text-sm italic mb-2">
-                                                                    {product
-                                                                        .metadata
-                                                                        ?.gramaj ||
-                                                                        "—"}
-                                                                </p>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-lg font-bold block mb-2">
-                                                                    {(
-                                                                        displayPrice /
-                                                                        100
-                                                                    ).toFixed(
-                                                                        2,
-                                                                    )}{" "}
-                                                                    RON
-                                                                </span>
-                                                                <button
-                                                                    onClick={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.stopPropagation();
-                                                                        setSelectedProduct(
-                                                                            product,
-                                                                        );
-                                                                        setSelectedOptions(
-                                                                            [],
-                                                                        );
-                                                                    }}
-                                                                    className="bg-emerald-800 text-white px-4 py-2 text-sm rounded hover:bg-red-500 font-bold hidden md:block"
-                                                                >
-                                                                    Adaugă
-                                                                </button>
-                                                            </div>
-                                                        </div>
-
-                                                        {/* Dreapta: Imagine + coloană */}
-                                                        <div className="flex flex-col items-center justify-center mr-2 w-32 md:w-48 rounded-md">
-                                                            <div className="md:ml-10 relative w-full md:h-full h-20 min-h-[100px]">
-                                                                <img
-                                                                    src={
-                                                                        product.image
-                                                                    }
-                                                                    alt={
-                                                                        product.name
-                                                                    }
-                                                                    loading="lazy"
-                                                                    className="w-full md:h-full md:object-cover object-contain rounded-md"
-                                                                />
-                                                                <button
-                                                                    onClick={(
-                                                                        e,
-                                                                    ) => {
-                                                                        e.stopPropagation();
-                                                                        setSelectedProduct(
-                                                                            product,
-                                                                        );
-                                                                        setSelectedOptions(
-                                                                            [],
-                                                                        );
-                                                                    }}
-                                                                    className="absolute bottom-0 md:hidden right-0 bg-emerald-800 text-white rounded-full w-8 h-8 flex items-center justify-center text-lg hover:bg-red-500 shadow"
-                                                                >
-                                                                    +
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            </main>
-            <section id="locatie" className=" mx-auto py-10 text-center">
-                <h2 className="text-3xl font-bold mb-6">
-                    Vrei să ne vizitezi?
-                </h2>
-                <p className="text-gray-600 mb-10">
-                    Aici este locația noastră!
-                </p>
-
-                <div className="w-full h-96 overflow-hidden shadow-lg border border-gray-300">
-                    <iframe
-                        title="Locație Osu"
-                        width="100%"
-                        height="100%"
-                        frameBorder="0"
-                        style={{ border: 0 }}
-                        src="https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d499.0492402131647!2d25.564468792704826!3d45.664276020213336!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x40b35b0050861a07%3A0xcd6693c330236943!2zT8iYVSBLdXJ0b3MgyJlpIExhbmdvyJk!5e0!3m2!1sen!2sro!4v1750363162698!5m2!1sen!2sro"
-                        allowFullScreen=""
-                        loading="lazy"
-                        referrerPolicy="no-referrer-when-downgrade"
-                        className="w-full h-full"
-                    ></iframe>
-                </div>
-            </section>
-            <section
-                id="contact"
-                className="max-w-3xl mx-auto px-4 py-10 text-center"
-            >
-                <h2 className="text-3xl font-bold mb-6">Contactează-ne</h2>
-                <p className="text-gray-600 mb-10">
-                    Ai alte întrebări? Lasă-ne un mesaj și revenim rapid!
-                </p>
-
-                <form ref={form} onSubmit={sendEmail} className="space-y-6">
-                    <input
-                        type="text"
-                        name="user_name"
-                        placeholder="Nume"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <input
-                        type="email"
-                        name="user_email"
-                        placeholder="Email"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <input
-                        type="tel"
-                        name="user_phone"
-                        placeholder="Telefon"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    />
-                    <textarea
-                        name="message"
-                        rows="5"
-                        placeholder="Mesaj"
-                        required
-                        className="w-full border border-gray-300 rounded-lg px-4 py-3 shadow-sm placeholder-italic placeholder-gray-400 focus:ring-2 focus:ring-emerald-800 focus:outline-none"
-                    ></textarea>
-                    {contactStatus.message && (
-                        <p
-                            className={`text-sm ${
-                                contactStatus.success
-                                    ? "text-green-600"
-                                    : "text-red-600"
-                            }`}
-                        >
-                            {contactStatus.message}
-                        </p>
+                                    key={i}
+                                    className="aspect-[3/4] animate-pulse rounded-2xl bg-gray-100"
+                                />
+                            ))}
+                        </div>
                     )}
 
-                    <button
-                        type="submit"
-                        className="bg-emerald-800 text-white px-6 py-3 rounded-full font-bold hover:bg-red-500 transition"
-                    >
-                        Trimite mesajul
-                    </button>
-                </form>
-            </section>
+                    {searchResults ? (
+                        <section>
+                            <h2 className="mb-4 text-xl font-bold text-[#194039]">
+                                {searchResults.length
+                                    ? `Rezultate pentru „${query.trim()}”`
+                                    : `Nimic găsit pentru „${query.trim()}”`}
+                            </h2>
+                            <div className={grid}>
+                                {searchResults.map((p) => (
+                                    <ProductCard
+                                        key={p.id}
+                                        product={p}
+                                        onOpen={openProduct}
+                                        onAdd={quickAdd}
+                                    />
+                                ))}
+                            </div>
+                        </section>
+                    ) : (
+                        categories.map((cat) => (
+                            <section
+                                key={cat}
+                                ref={(el) => (categoryRefs.current[cat] = el)}
+                                className="mb-10"
+                            >
+                                <div className="mb-4 flex items-baseline gap-3">
+                                    <h2 className="text-2xl font-bold text-[#194039]">
+                                        {cat}
+                                    </h2>
+                                    <span className="text-sm text-gray-400">
+                                        {grouped[cat].length} produse
+                                    </span>
+                                </div>
+                                <div className={grid}>
+                                    {sortedItems(cat).map((p) => (
+                                        <ProductCard
+                                            key={`${cat}-${p.id}`}
+                                            product={p}
+                                            onOpen={openProduct}
+                                            onAdd={quickAdd}
+                                        />
+                                    ))}
+                                </div>
+                            </section>
+                        ))
+                    )}
+                </div>
+            </main>
 
+            <VisitAndContact />
+
+            {/* ---------------- PRODUCT MODAL ---------------- */}
             {selectedProduct && (
                 <div
-                    className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-                    onClick={handleClose}
+                    className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+                    onClick={closeProduct}
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className={`bg-white p-6 rounded-lg shadow-xl max-w-md w-full relative transform transition duration-300 ease-out
-          ${isAnimatingOut ? "animate-fadeOut" : "animate-fadeIn"}`}
+                        className={`relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-md sm:rounded-3xl ${isAnimatingOut ? "animate-fadeOut" : "animate-fadeIn"}`}
                     >
                         <button
-                            onClick={handleClose}
-                            className="absolute top-2 right-2 text-gray-500 hover:text-black text-xl"
+                            onClick={closeProduct}
+                            aria-label="Închide"
+                            className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-gray-600 shadow hover:text-black"
                         >
-                            &times;
+                            <Icon d={ICONS.close} className="h-5 w-5" />
                         </button>
 
-                        <img
-                            src={selectedProduct.image}
-                            alt={selectedProduct.name}
-                            loading="lazy"
-                            className="w-full h-full object-cover rounded mb-4"
-                        />
-
-                        <h3 className="text-2xl font-bold mb-2">
-                            {selectedProduct.name}
-                        </h3>
-                        <p className="text-gray-700 text-sm mb-1">
-                            {selectedProduct.description}
-                        </p>
-                        {selectedProduct.metadata?.gramaj && (
-                            <p className="text-gray-500 text-sm italic mb-4">
-                                {selectedProduct.metadata.gramaj}
-                            </p>
-                        )}
-
-                        {selectedProduct.options &&
-                            selectedProduct.options.length > 0 && (
-                                <div className="mb-4">
-                                    <label className="block text-gray-700 mb-1">
-                                        {selectedProduct.isSingleOption
-                                            ? "Alege o opțiune:"
-                                            : "Alege una sau mai multe opțiuni:"}
-                                    </label>
-                                    <div className="space-y-2">
-                                        {selectedProduct.options.map(
-                                            (opt, idx) => (
-                                                <label
-                                                    key={idx}
-                                                    className="flex items-center space-x-2"
-                                                >
-                                                    <input
-                                                        type={
-                                                            selectedProduct.isSingleOption
-                                                                ? "radio"
-                                                                : "checkbox"
-                                                        }
-                                                        name="productOption"
-                                                        value={opt}
-                                                        checked={
-                                                            selectedProduct.isSingleOption
-                                                                ? selectedOptions[0] ===
-                                                                  opt
-                                                                : selectedOptions.includes(
-                                                                      opt,
-                                                                  )
-                                                        }
-                                                        onChange={() => {
-                                                            if (
-                                                                selectedProduct.isSingleOption
-                                                            ) {
-                                                                setSelectedOptions(
-                                                                    [opt],
-                                                                );
-                                                            } else {
-                                                                toggleOption(
-                                                                    opt,
-                                                                );
-                                                            }
-                                                        }}
-                                                    />
-                                                    <span>
-                                                        {
-                                                            parseOptionPrice(
-                                                                opt,
-                                                            ).label
-                                                        }
-                                                        {parseOptionPrice(opt)
-                                                            .priceBani > 0 && (
-                                                            <span className="ml-1 text-emerald-800 font-semibold">
-                                                                +
-                                                                {(
-                                                                    parseOptionPrice(
-                                                                        opt,
-                                                                    )
-                                                                        .priceBani /
-                                                                    100
-                                                                ).toFixed(
-                                                                    2,
-                                                                )}{" "}
-                                                                lei
-                                                            </span>
-                                                        )}
-                                                    </span>
-                                                </label>
-                                            ),
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                        <p className="text-lg font-semibold mb-4">
-                            {(getEffectivePrice() / 100).toFixed(2)} RON
-                        </p>
-                        <button
-                            onClick={() => {
-                                addToCart(selectedProduct, selectedOptions);
-                                handleClose();
-                            }}
-                            className="w-full bg-emerald-800 text-white py-2 rounded hover:bg-red-500 font-bold"
-                        >
-                            Adaugă în coș
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {orderSuccessMessage && (
-                <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
-                    <div className="bg-white text-emerald-800 text-xl font-bold px-6 py-4 rounded-lg shadow-xl text-center max-w-md w-full">
-                        {orderSuccessMessage}
-                    </div>
-                </div>
-            )}
-
-            {showCart && (
-                <div
-                    className={` fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 transition-opacity duration-300 ${
-                        isCartOpen ? "opacity-100" : "opacity-0"
-                    }`}
-                >
-                    <div
-                        className={`bg-white rounded-lg shadow-xl transform transition-all duration-300 ${
-                            isCartOpen
-                                ? "scale-100 opacity-100"
-                                : "scale-95 opacity-0"
-                        }`}
-                    >
-                        <div
-                            className="bg-white p-6 rounded-lg shadow-xl max-w-md w-full relative overflow-y-auto max-h-[90vh] sm:max-h-screen"
-                            ref={cartRef}
-                        >
-                            <button
-                                onClick={() => closeCart()}
-                                className="absolute top-2 right-2 text-gray-500 hover:text-black text-3xl w-10 h-10 flex items-center justify-center"
-                            >
-                                ×
-                            </button>
-                            <h3 className="text-2xl font-bold mb-4">
-                                Coș de cumpărături
-                            </h3>
-                            {cartItems.length === 0 ? (
-                                <p className="text-gray-600">Coșul este gol.</p>
-                            ) : (
-                                <>
-                                    {/* <pre className="text-xs text-gray-400 overflow-x-auto">
-                                    {JSON.stringify(cartItems, null, 2)}
-                                </pre> */}
-                                    <ul className="mb-4">
-                                        {cartItems.map((item) => {
-                                            const fullPrice =
-                                                (item.price * item.qty) / 100;
-                                            const discountedPrice =
-                                                fullPrice *
-                                                ((100 - discount) / 100);
-                                            return (
-                                                <li
-                                                    key={item.cartKey}
-                                                    className="flex justify-between items-center mb-2"
-                                                >
-                                                    <div>
-                                                        <div>
-                                                            {item.name}{" "}
-                                                            {item.option &&
-                                                                `(${item.option})`}
-                                                        </div>
-                                                        <div className="text-sm text-gray-600 placeholder-italic">
-                                                            {discount > 0 ? (
-                                                                <>
-                                                                    <span className="line-through mr-2">
-                                                                        {fullPrice.toFixed(
-                                                                            2
-                                                                        )}{" "}
-                                                                        RON
-                                                                    </span>
-                                                                    <span className="text-green-600 font-semibold">
-                                                                        {discountedPrice.toFixed(
-                                                                            2
-                                                                        )}{" "}
-                                                                        RON
-                                                                    </span>
-                                                                </>
-                                                            ) : (
-                                                                <span>
-                                                                    {fullPrice.toFixed(
-                                                                        2
-                                                                    )}{" "}
-                                                                    RON
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex items-center space-x-2">
-                                                        <button
-                                                            onClick={() =>
-                                                                updateQuantity(
-                                                                    item.cartKey,
-                                                                    -1
-                                                                )
-                                                            }
-                                                            className="px-2 py-1 bg-gray-200 rounded"
-                                                        >
-                                                            -
-                                                        </button>
-                                                        <span>{item.qty}</span>
-                                                        <button
-                                                            onClick={() =>
-                                                                updateQuantity(
-                                                                    item.cartKey,
-                                                                    1
-                                                                )
-                                                            }
-                                                            className="px-2 py-1 bg-gray-200 rounded"
-                                                        >
-                                                            +
-                                                        </button>
-                                                    </div>
-                                                </li>
-                                            );
-                                        })}
-                                    </ul>
-                                    <div className="mb-4">
-                                        <label
-                                            htmlFor="promo"
-                                            className="block text-sm font-medium text-gray-700"
-                                        >
-                                            Cod promoțional:
-                                        </label>
-                                        <div className="flex flex-col sm:flex-row sm:space-x-2 mt-1 space-y-2 sm:space-y-0">
-                                            <input
-                                                type="text"
-                                                id="promo"
-                                                value={promoCode}
-                                                onChange={(e) =>
-                                                    setPromoCode(e.target.value)
-                                                }
-                                                className="flex-1 border border-gray-300 rounded-md shadow-sm px-3 py-2 placeholder-italic"
-                                            />
-                                            <button
-                                                onClick={applyPromoCode}
-                                                className="w-full sm:w-auto px-4 py-2 bg-emerald-800 text-white rounded hover:bg-red-500 font-bold"
-                                            >
-                                                Aplică
-                                            </button>
-                                        </div>
-                                        {promoStatus && (
-                                            <p className="text-sm mt-1 text-gray-600">
-                                                {promoStatus}
-                                            </p>
-                                        )}
-                                    </div>
-                                </>
-                            )}
-
-                            <p className="text-lg font-semibold mt-4">
-                                Subtotal:{" "}
-                                {discount > 0 ? (
-                                    <>
-                                        <span className="line-through mr-2">
-                                            {(subtotal / 100).toFixed(2)} RON
-                                        </span>
-                                        <span>
-                                            {(
-                                                (subtotal *
-                                                    ((100 - discount) / 100)) /
-                                                100
-                                            ).toFixed(2)}{" "}
-                                            RON
-                                        </span>
-                                    </>
-                                ) : (
-                                    <span>
-                                        {(subtotal / 100).toFixed(2)} RON
-                                    </span>
-                                )}
-                            </p>
-
-                            <p className="text-sm text-gray-700 my-2 italic">
-                                {formData.deliveryType === "ridicare"
-                                    ? "Ridicare personală – fără cost transport"
-                                    : transportFee > 0
-                                    ? `+ Transport: ${(
-                                          transportFee / 100
-                                      ).toFixed(2)} RON (gratuit peste 80 RON)`
-                                    : "Transport gratuit (comenzi peste 80 RON)"}
-                            </p>
-
-                            <p className="text-lg font-semibold mb-4">
-                                Total:{" "}
-                                <span>{(total / 100).toFixed(2)} RON</span>
-                            </p>
-
-                            <textarea
-                                className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-4 placeholder-italic"
-                                placeholder="Mențiuni/Observații (opțional)"
-                                value={formData.notes}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        notes: e.target.value,
-                                    })
-                                }
-                            ></textarea>
-
-                            <h3 className="text-2xl font-bold my-4">
-                                Detalii de livrare
-                            </h3>
-
-                            <input
-                                required
-                                className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                type="text"
-                                placeholder="Nume și prenume *"
-                                value={formData.name}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        name: e.target.value,
-                                    })
-                                }
-                            />
-                            <input
-                                required
-                                className={`w-full border ${
-                                    !isPhoneValid && formData.phone
-                                        ? "border-red-500"
-                                        : "border-gray-300"
-                                } rounded-md shadow-sm px-3 py-2 mb-1 placeholder-italic`}
-                                type="tel"
-                                placeholder="Telefon *"
-                                value={formData.phone}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        phone: e.target.value,
-                                    })
-                                }
-                            />
-                            {!isPhoneValid && formData.phone && (
-                                <p className="text-red-600 text-sm mb-2">
-                                    Număr invalid. Ex.: 07XXXXXXXX
-                                </p>
-                            )}
-
-                            <input
-                                required
-                                className={`w-full border ${
-                                    !isEmailValid && formData.email
-                                        ? "border-red-500"
-                                        : "border-gray-300"
-                                } rounded-md shadow-sm px-3 py-2 mb-1 placeholder-italic`}
-                                type="email"
-                                placeholder="Email *"
-                                value={formData.email}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        email: e.target.value,
-                                    })
-                                }
-                            />
-                            {!isEmailValid && formData.email && (
-                                <p className="text-red-600 text-sm mb-2">
-                                    Adresa de email nu este validă.
-                                </p>
-                            )}
-
-                            <h5 className="text-2xl font-bold my-4">
-                                Livrare sau Ridicare
-                            </h5>
-                            <select
-                                required
-                                className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-4 placeholder-italic"
-                                value={formData.deliveryType}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        deliveryType: e.target.value,
-                                    })
-                                }
-                            >
-                                <option value="livrare">Livrare</option>
-                                <option value="ridicare">
-                                    Ridicare personală
-                                </option>
-                            </select>
-
-                            {formData.deliveryType === "livrare" && (
-                                <>
-                                    <input
-                                        required
-                                        className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                        type="text"
-                                        placeholder="Stradă *"
-                                        value={formData.street}
-                                        onChange={(e) =>
-                                            setFormData({
-                                                ...formData,
-                                                street: e.target.value,
-                                            })
-                                        }
-                                    />
-                                    <div className="flex gap-2">
-                                        <input
-                                            className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                            type="text"
-                                            placeholder="Apartament (opțional)"
-                                            value={formData.apartment}
-                                            onChange={(e) =>
-                                                setFormData({
-                                                    ...formData,
-                                                    apartment: e.target.value,
-                                                })
-                                            }
-                                        />
-                                        <input
-                                            className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                            type="text"
-                                            placeholder="Scară (opțional)"
-                                            value={formData.staircase}
-                                            onChange={(e) =>
-                                                setFormData({
-                                                    ...formData,
-                                                    staircase: e.target.value,
-                                                })
-                                            }
-                                        />
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <input
-                                            className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                            type="text"
-                                            placeholder="Etaj (opțional)"
-                                            value={formData.floor}
-                                            onChange={(e) =>
-                                                setFormData({
-                                                    ...formData,
-                                                    floor: e.target.value,
-                                                })
-                                            }
-                                        />
-                                        <select
-                                            required
-                                            className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-2 placeholder-italic"
-                                            value={formData.city}
-                                            onChange={(e) =>
-                                                setFormData({
-                                                    ...formData,
-                                                    city: e.target.value,
-                                                })
-                                            }
-                                        >
-                                            <option value="">
-                                                Localitate *
-                                            </option>
-                                            {[
-                                                "Brașov",
-                                                "Hărman",
-                                                "Ghimbav",
-                                                "Cristian",
-                                                "Sânpetru",
-                                                "Stupini",
-                                            ].map((city) => (
-                                                <option key={city} value={city}>
-                                                    {city}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </>
-                            )}
-                            <div className="mb-4">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">
-                                    Livrare programată (opțional)
-                                </label>
-                                <div className="flex gap-2">
-                                    <input
-                                        type="date"
-                                        className={`w-1/2 border ${
-                                            dateError
-                                                ? "border-red-500"
-                                                : "border-gray-300"
-                                        } rounded-md shadow-sm px-3 py-2 placeholder-italic`}
-                                        value={formData.scheduledDate || today}
-                                        min={today}
-                                        onChange={(e) => {
-                                            const newDate = e.target.value;
-                                            if (newDate < today) {
-                                                setDateError(
-                                                    "Nu poți selecta o zi în trecut."
-                                                );
-                                            } else {
-                                                setDateError("");
-                                                setFormData({
-                                                    ...formData,
-                                                    scheduledDate: newDate,
-                                                    scheduledTime: "asap", // resetezi ora
-                                                });
-                                            }
-                                        }}
-                                    />
-
-                                    <select
-                                        className="w-1/2 border border-gray-300 rounded-md shadow-sm px-3 py-2 placeholder-italic"
-                                        value={formData.scheduledTime || "asap"}
-                                        onChange={(e) =>
-                                            setFormData({
-                                                ...formData,
-                                                // câmpul arată azi chiar dacă data n-a fost schimbată
-                                                scheduledDate:
-                                                    formData.scheduledDate ||
-                                                    today,
-                                                scheduledTime: e.target.value,
-                                            })
-                                        }
-                                    >
-                                        <option value="asap">
-                                            Cât mai curând
-                                        </option>
-                                        {generateTimeOptionsDynamic(
-                                            formData.scheduledDate || today
-                                        ).map((hour) => (
-                                            <option key={hour} value={hour}>
-                                                {hour}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                                {dateError && (
-                                    <p className="text-red-600 text-sm mt-1">
-                                        {dateError}
-                                    </p>
-                                )}
-                            </div>
-
-                            <h5 className="text-2xl font-bold my-4">
-                                Metoda de plată
-                            </h5>
-                            <select
-                                required
-                                className="w-full border border-gray-300 rounded-md shadow-sm px-3 py-2 mb-4 placeholder-italic"
-                                value={formData.paymentMethod}
-                                onChange={(e) =>
-                                    setFormData({
-                                        ...formData,
-                                        paymentMethod: e.target.value,
-                                    })
-                                }
-                            >
-                                <option value="card">Plata cu cardul</option>
-                                <option value="cash">
-                                    Plata cash la livrare
-                                </option>
-                            </select>
-
-                            {formErrors.general && (
-                                <p className="text-red-600 text-sm mb-2">
-                                    {formErrors.general}
-                                </p>
-                            )}
-
-                            <div
-                                className="mb-4"
-                                style={{
-                                    transform: "scale(0.85)",
-                                    transformOrigin: "0 0",
-                                }}
-                            >
-                                <ReCAPTCHA
-                                    ref={captchaRef}
-                                    //live
-                                    sitekey="6LfYzhguAAAAAG6wVUOX6MYNEnCjqUqKslgrlSdm"
-                                    //test
-                                    // sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
-                                    onChange={setCaptchaToken}
+                        <div className="overflow-y-auto">
+                            <div className="bg-white px-10 pt-6">
+                                <img
+                                    src={selectedProduct.image}
+                                    alt={selectedProduct.name}
+                                    className="mx-auto aspect-square w-full max-w-[260px] object-contain"
                                 />
                             </div>
 
-                            {!canOrderNow && (
-                                <p className="text-red-600 font-semibold text-center mb-2">
-                                    {workingMessage} Poți programa livrarea
-                                    alegând o zi și o oră.
-                                </p>
-                            )}
+                            <div className="px-6 pb-4">
+                                <h3 className="text-2xl font-bold leading-tight text-[#194039]">
+                                    {selectedProduct.name}
+                                </h3>
+                                {selectedProduct.metadata?.gramaj && (
+                                    <span className="mt-2 inline-block rounded-full bg-[#194039]/10 px-2.5 py-0.5 text-xs font-bold text-[#194039]">
+                                        {selectedProduct.metadata.gramaj}
+                                    </span>
+                                )}
+                                {selectedProduct.description && (
+                                    <p className="mt-3 text-sm leading-relaxed text-gray-600">
+                                        {selectedProduct.description}
+                                    </p>
+                                )}
 
-                            {cartItems.length === 0 && (
-                                <p className="text-red-600 text-sm font-semibold mb-2">
-                                    Coșul este gol. Adaugă produse pentru a
-                                    putea plasa comanda.
-                                </p>
-                            )}
+                                {selectedProduct.options?.length > 0 && (
+                                    <div className="mt-5">
+                                        <p className="mb-2 text-sm font-bold text-gray-800">
+                                            {selectedProduct.isSingleOption
+                                                ? "Alege o variantă"
+                                                : "Extra (opțional)"}
+                                        </p>
+                                        <div className="flex flex-wrap gap-2">
+                                            {selectedProduct.options.map(
+                                                (opt) => {
+                                                    const { label, priceBani } =
+                                                        parseOptionPrice(opt);
+                                                    const on =
+                                                        selectedOptions.includes(
+                                                            opt,
+                                                        );
+                                                    return (
+                                                        <button
+                                                            key={opt}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                toggleOption(
+                                                                    opt,
+                                                                )
+                                                            }
+                                                            className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium ring-1 transition ${
+                                                                on
+                                                                    ? "bg-[#194039] text-white ring-[#194039]"
+                                                                    : "bg-white text-gray-700 ring-gray-200 hover:ring-gray-300"
+                                                            }`}
+                                                        >
+                                                            {on && (
+                                                                <Icon
+                                                                    d={
+                                                                        ICONS.check
+                                                                    }
+                                                                    className="h-4 w-4"
+                                                                    strokeWidth={
+                                                                        2.4
+                                                                    }
+                                                                />
+                                                            )}
+                                                            {label}
+                                                            {priceBani > 0 && (
+                                                                <span
+                                                                    className={
+                                                                        on
+                                                                            ? "text-[#ffcf7a]"
+                                                                            : "text-emerald-700"
+                                                                    }
+                                                                >
+                                                                    +
+                                                                    {lei(
+                                                                        priceBani,
+                                                                    )}
+                                                                </span>
+                                                            )}
+                                                        </button>
+                                                    );
+                                                },
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
 
+                        <div className="flex items-center gap-3 border-t border-gray-100 bg-white px-6 py-4">
+                            <div className="flex items-center rounded-full bg-gray-100">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setModalQty((q) => Math.max(1, q - 1))
+                                    }
+                                    className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white hover:shadow"
+                                    aria-label="Mai puțin"
+                                >
+                                    <Icon
+                                        d={ICONS.minus}
+                                        className="h-4 w-4"
+                                        strokeWidth={2.2}
+                                    />
+                                </button>
+                                <span className="w-6 text-center font-bold">
+                                    {modalQty}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setModalQty((q) => Math.min(20, q + 1))
+                                    }
+                                    className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white hover:shadow"
+                                    aria-label="Mai mult"
+                                >
+                                    <Icon
+                                        d={ICONS.plus}
+                                        className="h-4 w-4"
+                                        strokeWidth={2.2}
+                                    />
+                                </button>
+                            </div>
                             <button
-                                onClick={handleCheckout}
+                                type="button"
                                 disabled={
-                                    !canOrderNow ||
-                                    cartItems.length === 0 ||
-                                    !isPhoneValid ||
-                                    !isEmailValid
+                                    selectedProduct.isSingleOption &&
+                                    selectedOptions.length === 0
                                 }
-                                className={`w-full mt-4 py-2 rounded font-bold transition ${
-                                    !canOrderNow ||
-                                    cartItems.length === 0 ||
-                                    !isPhoneValid ||
-                                    !isEmailValid
-                                        ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                                        : "bg-emerald-800 text-white hover:bg-red-500"
-                                }`}
+                                onClick={() => {
+                                    addToCart(
+                                        selectedProduct,
+                                        selectedOptions,
+                                        modalQty,
+                                    );
+                                    closeProduct();
+                                }}
+                                className="flex flex-1 items-center justify-between rounded-full bg-[#194039] px-5 py-3 font-bold text-white transition hover:bg-[#f24738] disabled:cursor-not-allowed disabled:bg-gray-300"
                             >
-                                Trimite comanda
+                                <span>
+                                    {selectedProduct.isSingleOption &&
+                                    selectedOptions.length === 0
+                                        ? "Alege o variantă"
+                                        : "Adaugă"}
+                                </span>
+                                <span>
+                                    {lei(
+                                        unitPrice(
+                                            selectedProduct,
+                                            selectedOptions,
+                                        ) * modalQty,
+                                    )}
+                                </span>
                             </button>
                         </div>
                     </div>
                 </div>
             )}
+
+            <AddedToast text={addedToast} onOpenCart={openCart} />
+            <OrderPlaced show={orderPlaced} />
+
+            <CartDrawer
+                open={isCartOpen}
+                onClose={closeCart}
+                items={cartItems}
+                onQuantity={updateQuantity}
+                subtotal={subtotal}
+                discount={discount}
+                transportFee={transportFee}
+                total={total}
+                freeDeliveryFrom={FREE_DELIVERY_FROM}
+                promo={{
+                    code: promoCode,
+                    setCode: setPromoCode,
+                    apply: applyPromoCode,
+                    status: promoStatus,
+                }}
+                formData={formData}
+                setFormData={setFormData}
+                allowPickup
+                paymentMethods={["card", "cash"]}
+                schedule={{
+                    minDate: today,
+                    asapLabel: ASAP,
+                    timeOptions,
+                    hint: isPickup
+                        ? `Ne găsești zilnic între ${STORE.hours}.`
+                        : `Livrăm zilnic de la ${DELIVERY_START}:00. Lasă „${ASAP}” sau alege o oră.`,
+                }}
+                notice={closedNotice}
+                blocked={!canOrderNow}
+                error={checkoutError}
+                submitting={submitting}
+                onSubmit={handleCheckout}
+                captchaRef={captchaRef}
+                onCaptcha={(token) => {
+                    setCaptchaToken(token);
+                    if (token) setCheckoutError("");
+                }}
+            />
         </SiteLayout>
     );
 }

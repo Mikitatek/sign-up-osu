@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\MenuTemplate;
 use App\Models\Product;
+use App\Support\ProductImage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 class ProductController extends Controller
@@ -207,6 +209,15 @@ class ProductController extends Controller
         if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
+        // reframed like the rest of the catalogue, so it shows at the same size
+        $normalized = ProductImage::normalize((string) file_get_contents($file->getRealPath()));
+        if ($normalized !== null) {
+            $name = 'n-'.Str::random(32).'.webp';
+            file_put_contents($dir.'/'.$name, $normalized);
+
+            return '/'.self::UPLOAD_DIR.'/'.$name;
+        }
+
         $name = $file->hashName();
         $file->move($dir, $name);
 
