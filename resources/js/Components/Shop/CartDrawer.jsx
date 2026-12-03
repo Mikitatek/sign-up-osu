@@ -151,6 +151,7 @@ export default function CartDrawer({
     captchaRef,
     onCaptcha,
     title = "Coșul tău",
+    cashLabel = "Cash",
 }) {
     const [mounted, setMounted] = useState(open);
     const [shown, setShown] = useState(false);
@@ -202,10 +203,15 @@ export default function CartDrawer({
     const canSubmit = items.length > 0 && detailsOk && !blocked && !submitting;
 
     const date = formData.scheduledDate || schedule.minDate;
-    const times = schedule.timeOptions(date, formData.deliveryType);
+    // without timeOptions the customer picks only the day (cozonaci)
+    const times = schedule.timeOptions?.(date, formData.deliveryType) ?? null;
     // a few fixed days (cozonac deliveries) are shown as big buttons
     const days = schedule.dayOptions?.(formData.deliveryType) ?? null;
     const pickDay = (d) => {
+        if (!schedule.timeOptions) {
+            set({ scheduledDate: d });
+            return;
+        }
         const keep = schedule
             .timeOptions(d, formData.deliveryType)
             .includes(formData.scheduledTime);
@@ -712,47 +718,52 @@ export default function CartDrawer({
                                 ))}
                             </div>
                         )}
-                        <div className="grid grid-cols-2 gap-2">
-                            {!days && (
-                                <Field label="Ziua">
-                                    <input
-                                        type="date"
-                                        className={inputCls}
-                                        value={date}
-                                        min={schedule.minDate}
-                                        max={schedule.maxDate}
-                                        onChange={(e) =>
-                                            e.target.value &&
-                                            pickDay(e.target.value)
-                                        }
-                                    />
-                                </Field>
-                            )}
-                            <Field
-                                label="Ora"
-                                className={days ? "col-span-2" : ""}
-                            >
-                                <select
-                                    className={inputCls}
-                                    value={formData.scheduledTime}
-                                    onChange={(e) =>
-                                        set({
-                                            scheduledDate: date,
-                                            scheduledTime: e.target.value,
-                                        })
-                                    }
-                                >
-                                    <option value={schedule.asapLabel}>
-                                        {schedule.asapLabel}
-                                    </option>
-                                    {times.map((t) => (
-                                        <option key={t} value={t}>
-                                            {t}
-                                        </option>
-                                    ))}
-                                </select>
-                            </Field>
-                        </div>
+                        {(!days || times) && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {!days && (
+                                    <Field label="Ziua">
+                                        <input
+                                            type="date"
+                                            className={inputCls}
+                                            value={date}
+                                            min={schedule.minDate}
+                                            max={schedule.maxDate}
+                                            onChange={(e) =>
+                                                e.target.value &&
+                                                pickDay(e.target.value)
+                                            }
+                                        />
+                                    </Field>
+                                )}
+                                {times && (
+                                    <Field
+                                        label="Ora"
+                                        className={days ? "col-span-2" : ""}
+                                    >
+                                        <select
+                                            className={inputCls}
+                                            value={formData.scheduledTime}
+                                            onChange={(e) =>
+                                                set({
+                                                    scheduledDate: date,
+                                                    scheduledTime:
+                                                        e.target.value,
+                                                })
+                                            }
+                                        >
+                                            <option value={schedule.asapLabel}>
+                                                {schedule.asapLabel}
+                                            </option>
+                                            {times.map((t) => (
+                                                <option key={t} value={t}>
+                                                    {t}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </Field>
+                                )}
+                            </div>
+                        )}
                         {schedule.hint && (
                             <p className="mt-2 text-xs text-gray-500">
                                 {schedule.hint}
@@ -785,20 +796,15 @@ export default function CartDrawer({
                                         },
                                         cash: {
                                             value: "cash",
-                                            label: "Cash",
+                                            label: cashLabel,
                                             hint: isPickup
-                                                ? "la ridicare"
-                                                : "la livrare",
+                                                ? "plătești cash la ridicare"
+                                                : "plătești cash la livrare",
                                             icon: ICONS.cash,
                                         },
                                     })[m],
                             )}
                         />
-                        {paymentMethods.length === 1 && (
-                            <p className="mt-2 text-xs text-gray-500">
-                                Cozonacii se plătesc online, când comanzi.
-                            </p>
-                        )}
                     </Section>
 
                     <Section title="Mențiuni">

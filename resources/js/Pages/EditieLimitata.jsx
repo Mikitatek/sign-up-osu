@@ -13,6 +13,7 @@ import CartDrawer, { rememberedContact } from "@/Components/Shop/CartDrawer";
 import VisitAndContact from "@/Components/Shop/VisitAndContact";
 import {
     AddedToast,
+    OrderPlaced,
     FolkBand,
     FolkStar,
     ICONS,
@@ -82,15 +83,6 @@ function BundleArt({ className = "" }) {
 const CART_KEY = COZONAC_CART_KEY;
 const ASAP = "La orice oră";
 
-const pad = (n) => String(n).padStart(2, "0");
-
-function slots(fromHour, toHour) {
-    const out = [];
-    for (let h = fromHour; h <= toHour; h++)
-        out.push(`${pad(h)}:00`, `${pad(h)}:30`);
-    return out;
-}
-
 export default function EditieLimitata() {
     // Delivery only on a few fixed days; pickup any day until 30 December.
     // Either way, at least 2 days ahead: the cozonaci are baked to order.
@@ -113,6 +105,7 @@ export default function EditieLimitata() {
     const [isAnimatingOut, setIsAnimatingOut] = useState(false);
 
     const [addedToast, setAddedToast] = useState(null);
+    const [orderPlaced, setOrderPlaced] = useState(false);
     const toastTimer = useRef(null);
 
     const [formData, setFormData] = useState(() => ({
@@ -332,17 +325,23 @@ export default function EditieLimitata() {
         placingOrder.current = true;
         setSubmitting(true);
 
+        const payOnline = formData.paymentMethod === "card";
         const fail = (message) => {
             captchaRef.current?.reset();
             setCaptchaToken(null);
             setCheckoutError(
                 message ||
-                    "Nu am putut porni plata. Te rugăm să încerci din nou.",
+                    (payOnline
+                        ? "Nu am putut porni plata. Te rugăm să încerci din nou."
+                        : "Nu am putut trimite comanda. Te rugăm să încerci din nou."),
             );
         };
 
         try {
-            const response = await fetch("/create-checkout-session", {
+            const url = payOnline
+                ? "/create-checkout-session"
+                : "/place-cash-order"; // ramburs: plătește la livrare
+            const response = await fetch(url, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -359,13 +358,28 @@ export default function EditieLimitata() {
                         quantity: item.qty,
                     })),
                     context: "editie-limitata",
-                    orderData: { ...formData, scheduledDate: date },
+                    // ziua contează, ora nu: îi aducem în ziua aleasă
+                    orderData: {
+                        ...formData,
+                        scheduledDate: date,
+                        scheduledTime: ASAP,
+                    },
                     recaptchaToken: captchaToken,
                 }),
             });
 
-            const session = await response.json();
-            if (session.id) {
+            const session = await response.json().catch(() => ({}));
+            if (!payOnline) {
+                if (response.ok) {
+                    localStorage.removeItem(CART_KEY);
+                    setCartItems([]);
+                    setIsCartOpen(false);
+                    setOrderPlaced(true);
+                    setTimeout(() => setOrderPlaced(false), 6000);
+                } else {
+                    fail(session.error);
+                }
+            } else if (session.id) {
                 // the success page empties this cart once Stripe confirms
                 localStorage.setItem("osu_paying_cart", CART_KEY);
                 const stripe = await stripePromise;
@@ -381,11 +395,6 @@ export default function EditieLimitata() {
             setSubmitting(false);
         }
     };
-
-    const timeOptions = (date, deliveryType) =>
-        deliveryType === "ridicare"
-            ? [...slots(0, STORE.closesAt - 1), ...slots(STORE.opensAt, 23)]
-            : slots(10, 21);
 
     const savings = BUNDLE_PRODUCT.originalPrice - BUNDLE_PRODUCT.basePrice;
 
@@ -930,6 +939,7 @@ export default function EditieLimitata() {
             )}
 
             <AddedToast text={addedToast} onOpenCart={openCart} />
+            <OrderPlaced show={orderPlaced} />
 
             <CartDrawer
                 open={isCartOpen}
@@ -943,12 +953,12 @@ export default function EditieLimitata() {
                 formData={formData}
                 setFormData={setFormData}
                 allowPickup
-                paymentMethods={["card"]}
+                paymentMethods={["card", "cash"]}
+                cashLabel="Ramburs"
                 schedule={{
                     minDate: minOrderDate,
                     maxDate: maxOrderDate,
                     asapLabel: ASAP,
-                    timeOptions,
                     dayOptions: (type) =>
                         type === "livrare"
                             ? groupedDays(schedule.deliveryDays)
