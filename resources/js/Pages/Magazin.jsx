@@ -709,11 +709,14 @@ export default function ShopPage() {
                                 </span>
                             </h1>
                             <p className="mt-3 text-base text-white/90 md:text-xl">
-                                4 arome, toți înveliți în ciocolată ·{" "}
-                                <strong className="text-white">
-                                    {lei(COZONAC_PRODUCTS[0].basePrice)}
-                                </strong>{" "}
-                                bucata, 750&nbsp;g
+                                4 arome, toți înveliți în ciocolată{" "}
+                                <span className="whitespace-nowrap">
+                                    ·{" "}
+                                    <strong className="text-white">
+                                        {lei(COZONAC_PRODUCTS[0].basePrice)}
+                                    </strong>{" "}
+                                    bucata, 750 g
+                                </span>
                             </p>
                             <p className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#194039] px-4 py-2.5 text-sm font-bold shadow-lg md:text-lg">
                                 <Icon
