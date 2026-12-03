@@ -366,14 +366,14 @@ export default function ShopPage() {
         return () => window.removeEventListener("scroll", onScroll);
     }, [categories]);
 
-    // keep the active pill in view on small screens
+    // keep the active pill in view on small screens, scrolling only the
+    // row of pills (scrollIntoView would move the whole page as well)
     useEffect(() => {
-        const pill = navRef.current?.querySelector(
-            `[data-cat="${activeCategory}"]`,
-        );
-        pill?.scrollIntoView({
-            block: "nearest",
-            inline: "center",
+        const nav = navRef.current;
+        const pill = nav?.querySelector(`[data-cat="${activeCategory}"]`);
+        if (!nav || !pill) return;
+        nav.scrollTo({
+            left: pill.offsetLeft - (nav.clientWidth - pill.clientWidth) / 2,
             behavior: "smooth",
         });
     }, [activeCategory]);
