@@ -1,67 +1,250 @@
-// resources/js/Pages/CozonaciPage.jsx
-import React, { useEffect, useRef, useState } from "react";
+// resources/js/Pages/EditieLimitata.jsx — Cozonacii lui Oșu de Crăciun
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { loadStripe } from "@stripe/stripe-js";
 import emailjs from "@emailjs/browser";
 import ReCAPTCHA from "react-google-recaptcha";
 import SiteLayout from "@/Layouts/SiteLayout";
 import { Link } from "@inertiajs/react";
 
-export default function EditieLimitata() {
-    // ----- CONFIG: Limited edition cozonaci 2025 -----
-    const COZONAC_PRODUCTS = [
-        {
-            id: "cozonac-ciocolata-merisoare-2025",
-            name: "Cozonac Artizanal Ciocolată cu Merișoare Învelit în Ciocolată Duo",
-            description:
-                "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, ciocolată cu lapte amăruie, ciocolată albă, cremă de ciocolată, merișoare.",
-            image: "/img/cozcioco.png",
-            basePrice: 3990,
-            options: [],
-            weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-            tags: ["Ediție Limitată", "Artizanal", "Sărbători"],
-            gramaj: "750 g",
-        },
-        {
-            id: "cozonac-nuca-ciocolata-2025",
-            name: "Cozonac Artizanal Nucă Învelit în Ciocolată",
-            description:
-                "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, nucă, rom și lămâie, ciocolată cu lapte amăruie, nucă, cacao, soia.",
-            image: "/img/coznuca.png",
-            basePrice: 3990,
-            options: [],
-            weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-            tags: ["Ediție Limitată", "Artizanal", "Sărbători"],
-            gramaj: "750 g",
-        },
-        {
-            id: "cozonac-zmeura-alba-2025",
-            name: "Cozonac Artizanal Zmeură Învelit în Ciocolată Albă",
-            description:
-                "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, ciocolată albă, umplutură de zmeură, zmeură confiată.",
-            image: "/img/cozzmeura.png",
-            basePrice: 3990,
-            options: [],
-            weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
-            tags: ["Ediție Limitată", "Artizanal", "Sărbători"],
-            gramaj: "750 g",
-        },
-    ];
-
-    // ----- BUNDLE (3x cozonaci – one of each) WITH DISCOUNT -----
-    const BUNDLE_PRODUCT = {
-        id: "cozonac-bundle-3x-2025",
-        name: "Pachet Cozonaci: 3 Bucăți (una din fiecare)",
+// ----- Cozonacii de Crăciun 2026 -----
+// `id` is the product slug the server prices the order by.
+const COZONAC_PRODUCTS = [
+    {
+        id: "cozonac-nuca-ciocolata-2025",
+        name: "Cozonac Artizanal Nucă Învelit în Ciocolată",
+        label: "Nucă",
+        title: "Cozonac cu nucă",
+        tagline:
+            "Clasicul de la bunica: miez generos de nucă, sub o crustă de ciocolată.",
         description:
-            "Pachet special cu 3 cozonaci artizanali (750 g fiecare): Ciocolată cu merișoare, Nucă învelit în ciocolată și Zmeură în ciocolată albă.",
-        image: "/img/cozbundle.png", // set a collage/fallback image
-        basePrice: 9990, // 99.90 RON (discounted, charged at checkout)
-        originalPrice: 11700, // 117.00 RON (for UI strike-through)
-        options: [], // no variant selection for the bundle
-        weights: [{ label: "3 × 750 g", key: "3x750g", priceDelta: 0 }],
-        tags: ["Pachet", "Ediție Limitată"],
-        gramaj: "3 × 750 g",
-    };
+            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, nucă, rom și lămâie, ciocolată cu lapte amăruie, nucă, cacao, soia.",
+        image: "/img/cozonac-nuca.webp",
+        accent: "bg-amber-700",
+        basePrice: 3990,
+        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
+        gramaj: "750 g",
+    },
+    {
+        id: "cozonac-mac-2026",
+        name: "Cozonac Artizanal cu Mac Învelit în Ciocolată",
+        label: "Mac",
+        title: "Cozonac cu mac",
+        tagline:
+            "Spirală densă de mac, cu vanilie și coajă de lămâie, învelit în ciocolată.",
+        description:
+            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, mac, ciocolată cu lapte amăruie.",
+        image: "/img/cozonac-mac.webp",
+        accent: "bg-slate-800",
+        basePrice: 3990,
+        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
+        gramaj: "750 g",
+    },
+    {
+        id: "cozonac-ciocolata-merisoare-2025",
+        name: "Cozonac Artizanal Ciocolată cu Merișoare Învelit în Ciocolată Duo",
+        label: "Ciocolată cu merișoare",
+        title: "Cozonac cu ciocolată și merișoare",
+        tagline:
+            "Cremă de ciocolată cu merișoare acrișoare, învelit în ciocolată duo.",
+        description:
+            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, ciocolată cu lapte amăruie, ciocolată albă, cremă de ciocolată, merișoare.",
+        image: "/img/cozonac-merisoare.webp",
+        accent: "bg-red-700",
+        basePrice: 3990,
+        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
+        gramaj: "750 g",
+    },
+    {
+        id: "cozonac-kinder-bueno-2026",
+        name: "Cozonac Artizanal Kinder Bueno cu Cereale Învelit în Ciocolată",
+        label: "Kinder Bueno cu cereale",
+        title: "Cozonac Kinder Bueno cu cereale",
+        tagline:
+            "Cremă Kinder Bueno și cereale crocante: preferatul celor mici (și nu numai).",
+        description:
+            "Ingrediente: făină, sare, zahăr, ouă, lapte, grăsimi vegetale, drojdie, arome de vanilie, rom și lămâie, cremă Kinder Bueno, cereale cu ciocolată, ciocolată cu lapte.",
+        image: "/img/cozonac-bueno.webp",
+        accent: "bg-[#7a4527]",
+        basePrice: 3990,
+        weights: [{ label: "750 g", key: "750g", priceDelta: 0 }],
+        gramaj: "750 g",
+    },
+];
 
+// ----- Pachetul de 4 (unul din fiecare), cu discount -----
+const BUNDLE_PRODUCT = {
+    id: "cozonac-bundle-4x-2026",
+    name: "Pachet Cozonaci: 4 Bucăți (unul din fiecare)",
+    label: "Pachetul de 4",
+    title: "Pachetul cu toți 4 cozonacii",
+    tagline:
+        "Câte unul din fiecare: nucă, mac, ciocolată cu merișoare și Kinder Bueno cu cereale.",
+    description:
+        "4 cozonaci artizanali de 750 g, toți înveliți în ciocolată. Perfect pentru masa de sărbători sau ca un cadou.",
+    image: "/img/cozonaci-craciun.webp",
+    isBundle: true,
+    accent: "bg-red-600",
+    basePrice: 13990, // charged at checkout (the server's price wins)
+    originalPrice: 15960, // 4 × 39,90 lei, for the strike-through
+    weights: [{ label: "4 × 750 g", key: "4x750g", priceDelta: 0 }],
+    gramaj: "4 × 750 g",
+};
+
+const SELLABLE_IDS = new Set(
+    [...COZONAC_PRODUCTS, BUNDLE_PRODUCT].map((p) => p.id),
+);
+
+const DELIVERY_CITIES =
+    "Brașov, Ghimbav, Cristian, Sânpetru, Stupini și Hărman";
+
+const lei = (bani) => `${(bani / 100).toFixed(2).replace(".", ",")} lei`;
+
+// Romanian: "5 zile", but "20 de zile"
+const zile = (n) => `${n}${n % 100 >= 20 || n % 100 === 0 ? " de" : ""} zile`;
+
+function daysUntilChristmas(now) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const christmas = new Date(now.getFullYear(), 11, 25);
+    return Math.round((christmas - today) / 86400000);
+}
+
+function scrollToId(id) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    const top = target.getBoundingClientRect().top + window.scrollY - 110;
+    window.scrollTo({ top, behavior: "smooth" });
+}
+
+/* ---------------- Small decorative pieces ---------------- */
+
+// A cross-stitch band, like the trim on the flyer.
+function FolkBand({ id, className = "" }) {
+    return (
+        <svg
+            aria-hidden="true"
+            className={`block w-full h-[18px] ${className}`}
+        >
+            <defs>
+                <pattern
+                    id={id}
+                    width="32"
+                    height="18"
+                    patternUnits="userSpaceOnUse"
+                >
+                    <path
+                        d="M16 2l7 7-7 7-7-7z"
+                        fill="none"
+                        stroke="#f6ead2"
+                        strokeWidth="1.5"
+                    />
+                    <path d="M16 6.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="#f24738" />
+                    <circle cx="0" cy="9" r="1.6" fill="#f6ead2" />
+                    <circle cx="32" cy="9" r="1.6" fill="#f6ead2" />
+                </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill={`url(#${id})`} />
+        </svg>
+    );
+}
+
+function FolkStar({ className = "", style }) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className={className}
+            style={style}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+        >
+            <path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19" />
+            <path d="M12 8l4 4-4 4-4-4z" fill="currentColor" stroke="none" />
+        </svg>
+    );
+}
+
+function Icon({ d, className = "w-6 h-6" }) {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+        >
+            <path d={d} />
+        </svg>
+    );
+}
+
+const ICONS = {
+    truck: "M8.25 18.75a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 0 1-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 0 0-3.213-9.193 2.056 2.056 0 0 0-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 0 0-10.026 0 1.106 1.106 0 0 0-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12",
+    gift: "M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z",
+    calendar:
+        "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5",
+    check: "m4.5 12.75 6 6 9-13.5",
+    cart: "M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z",
+};
+
+// The four cozonaci stacked together, for the pack.
+function BundleArt({ className = "" }) {
+    const placement = [
+        { left: "0%", top: "2%", rotate: -8 },
+        { right: "0%", top: "0%", rotate: 7 },
+        { left: "6%", bottom: "0%", rotate: -3 },
+        { right: "4%", bottom: "3%", rotate: 5 },
+    ];
+    return (
+        <div className={`relative ${className}`}>
+            {COZONAC_PRODUCTS.map((p, i) => {
+                const { rotate, ...pos } = placement[i];
+                return (
+                    <img
+                        key={p.id}
+                        src={p.image}
+                        alt=""
+                        loading="lazy"
+                        className="absolute w-[56%] drop-shadow-[0_14px_14px_rgba(40,20,5,0.35)]"
+                        style={{ ...pos, transform: `rotate(${rotate}deg)` }}
+                    />
+                );
+            })}
+        </div>
+    );
+}
+
+function Snowfall({ count = 36 }) {
+    const flakes = useMemo(
+        () =>
+            Array.from({ length: count }, () => {
+                const size = 2 + Math.random() * 5;
+                return {
+                    left: `${Math.random() * 100}%`,
+                    width: size,
+                    height: size,
+                    opacity: 0.35 + Math.random() * 0.5,
+                    animationDuration: `${9 + Math.random() * 10}s`,
+                    animationDelay: `-${Math.random() * 18}s`,
+                    "--drift": `${-40 + Math.random() * 80}px`,
+                };
+            }),
+        [count],
+    );
+    return (
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+            {flakes.map((style, i) => (
+                <span key={i} className="cozo-snowflake" style={style} />
+            ))}
+        </div>
+    );
+}
+
+export default function EditieLimitata() {
     // ----- Cart is separate for Cozonaci -----
     const CART_KEY = "osu_cart_cozonaci";
 
@@ -77,9 +260,11 @@ export default function EditieLimitata() {
     const [promoStatus, setPromoStatus] = useState("");
 
     const [selectedProduct, setSelectedProduct] = useState(null);
-    const [selectedVariant, setSelectedVariant] = useState(null);
     const [selectedWeight, setSelectedWeight] = useState(null);
     const [isAnimatingOut, setIsAnimatingOut] = useState(false);
+
+    const [addedToast, setAddedToast] = useState(null);
+    const toastTimer = useRef(null);
 
     const [contactStatus, setContactStatus] = useState({
         message: "",
@@ -131,6 +316,12 @@ export default function EditieLimitata() {
     const minOrderDate = formatDate(minOrderDateObj);
     const maxOrderDate = formatDate(maxOrderDateObj);
 
+    // the last day an order can still be delivered by Christmas Eve
+    const lastOrderDateObj = new Date(maxOrderDateObj);
+    lastOrderDateObj.setDate(lastOrderDateObj.getDate() - 2);
+    const canStillOrder = today <= lastOrderDateObj;
+    const daysToChristmas = daysUntilChristmas(today);
+
     const phoneRegex = /^07\d{8}$/;
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const isPhoneValid = phoneRegex.test(formData.phone);
@@ -144,11 +335,17 @@ export default function EditieLimitata() {
     // ----- LocalStorage (separate) -----
     useEffect(() => {
         const saved = localStorage.getItem(CART_KEY);
-        if (saved) setCartItems(JSON.parse(saved));
+        // drop cozonaci from past seasons that can no longer be ordered
+        if (saved)
+            setCartItems(
+                JSON.parse(saved).filter((i) => SELLABLE_IDS.has(i.id)),
+            );
     }, []);
     useEffect(() => {
         localStorage.setItem(CART_KEY, JSON.stringify(cartItems));
     }, [cartItems]);
+
+    useEffect(() => () => clearTimeout(toastTimer.current), []);
 
     // ----- Modal scroll lock -----
     useEffect(() => {
@@ -170,37 +367,20 @@ export default function EditieLimitata() {
     }, [isCartOpen]);
 
     // ----- Helpers -----
-    const getVariantData = () => {
-        if (!selectedProduct?.options?.length) return null;
-        return (
-            selectedProduct.options.find((o) => o.key === selectedVariant) ||
-            null
-        );
-    };
-    const getWeightData = () => {
-        return (
-            selectedProduct?.weights?.find((w) => w.key === selectedWeight) ||
-            null
-        );
-    };
-    const getEffectivePrice = () => {
-        if (!selectedProduct) return 0;
-        const variant = getVariantData();
-        const weight = getWeightData();
-        const base = variant ? variant.price : selectedProduct.basePrice;
-        const delta = weight ? weight.priceDelta : 0;
-        return base + delta;
+    const priceFor = (product, weightKey) => {
+        const weight =
+            product.weights?.find((w) => w.key === weightKey) ??
+            product.weights?.[0];
+        return product.basePrice + (weight?.priceDelta ?? 0);
     };
 
     const openModal = (product) => {
         setSelectedProduct(product);
         setIsAnimatingOut(false);
-        setSelectedVariant(product.options?.[0]?.key ?? null);
         setSelectedWeight(product.weights?.[0]?.key ?? null);
     };
     const closeModal = () => {
         setSelectedProduct(null);
-        setSelectedVariant(null);
         setSelectedWeight(null);
     };
     const handleClose = () => {
@@ -208,20 +388,12 @@ export default function EditieLimitata() {
         setTimeout(() => closeModal(), 300);
     };
 
-    const addToCart = () => {
-        if (!selectedProduct) return;
-        const variant = getVariantData();
-        const weight = getWeightData();
-
-        const parts = [];
-        if (variant?.label) parts.push(variant.label);
-        if (weight?.label) parts.push(weight.label);
-        const optionDesc = parts.join(", ");
-
-        const price = getEffectivePrice();
-        const cartKey = `${selectedProduct.id}-${selectedVariant || "novar"}-${
-            selectedWeight || "now"
-        }`;
+    const addProductToCart = (product, weightKey) => {
+        const weight =
+            product.weights?.find((w) => w.key === weightKey) ??
+            product.weights?.[0];
+        const price = priceFor(product, weight?.key);
+        const cartKey = `${product.id}-novar-${weight?.key || "now"}`;
 
         setCartItems((prev) => {
             const existing = prev.find((i) => i.cartKey === cartKey);
@@ -233,20 +405,30 @@ export default function EditieLimitata() {
             return [
                 ...prev,
                 {
-                    id: selectedProduct.id,
-                    name: selectedProduct.name,
-                    image: selectedProduct.image,
-                    option: optionDesc,
+                    id: product.id,
+                    name: product.name,
+                    image: product.image,
+                    option: weight?.label ?? "",
                     cartKey,
                     qty: 1,
                     price,
                 },
             ];
         });
+
+        clearTimeout(toastTimer.current);
+        setAddedToast(product.title);
+        toastTimer.current = setTimeout(() => setAddedToast(null), 3500);
+    };
+
+    const addToCart = () => {
+        if (!selectedProduct) return;
+        addProductToCart(selectedProduct, selectedWeight);
         handleClose();
     };
 
     const openCart = () => {
+        setAddedToast(null);
         setShowCart(true);
         setTimeout(() => setIsCartOpen(true), 10);
     };
@@ -549,84 +731,7 @@ export default function EditieLimitata() {
 
     const totalItemCount = cartItems.reduce((s, i) => s + i.qty, 0);
 
-    const slides = [
-        {
-            id: 1,
-            variant: "cozonaci",
-            img: "/img/cozonaci.jpeg",
-            title: "Cozonac Artizanal de Crăciun",
-            subtitle:
-                "Disponibil doar în sezon • Făcut în casă și cu umplutură generoasă",
-            link: "#cozonac",
-            ctaHref: "#cozonac", // where the CTA should go
-            ctaLabel: "Comandă acum!",
-        },
-        {
-            id: 2,
-            variant: "default",
-            img: "/img/cover-delivery.png",
-            title: "Oșu Kurtos și Langos",
-            subtitle: (
-                <>
-                    Program Locație: L-D: 10:00 - 24:00 <br />
-                    Program Livrări: 11:00 - 21:30
-                    <br /> Str. Egretei 1, Brașov
-                </>
-            ),
-            link: "/magazin",
-            ctaHref: "/magazin", // where the CTA should go
-            ctaLabel: "Vezi mai multe!",
-        },
-    ];
-
-    const [current, setCurrent] = useState(0);
-
-    // Auto-advance; when at the last slide, reset to 0 (loop),
-    // but arrows still hide contextually at the ends.
-    useEffect(() => {
-        const t = setInterval(() => {
-            setCurrent((p) => (p === slides.length - 1 ? 0 : p + 1));
-        }, 5000);
-        return () => clearInterval(t);
-    }, [slides.length]);
-
-    const hasPrev = current > 0;
-    const hasNext = current < slides.length - 1;
-
-    const prev = () => setCurrent((p) => Math.max(0, p - 1));
-    const next = () => setCurrent((p) => Math.min(slides.length - 1, p + 1));
-
-    const [touchStartX, setTouchStartX] = useState(null);
-    const [touchEndX, setTouchEndX] = useState(null);
-
-    const handleTouchStart = (e) => {
-        setTouchStartX(e.touches[0].clientX);
-        setTouchEndX(null);
-    };
-
-    const handleTouchMove = (e) => {
-        setTouchEndX(e.touches[0].clientX);
-    };
-
-    const handleTouchEnd = () => {
-        if (touchStartX === null || touchEndX === null) return;
-
-        const diff = touchStartX - touchEndX;
-        const threshold = 50; // px – how much the user has to swipe
-
-        if (Math.abs(diff) > threshold) {
-            if (diff > 0 && current < slides.length - 1) {
-                // swipe left -> next
-                next();
-            } else if (diff < 0 && current > 0) {
-                // swipe right -> prev
-                prev();
-            }
-        }
-
-        setTouchStartX(null);
-        setTouchEndX(null);
-    };
+    const savings = BUNDLE_PRODUCT.originalPrice - BUNDLE_PRODUCT.basePrice;
 
     return (
         <SiteLayout
@@ -635,12 +740,11 @@ export default function EditieLimitata() {
             setIsCartOpen={openCart}
         >
             <main className="max-w-6xl mx-auto py-10 md:px-6 pt-[120px] md:pt-[130px]">
-                <div className="flex items-center my-4">
+                <div className="flex items-center my-4 px-4 md:px-0">
                     <Link
                         href="/magazin"
                         className="flex items-center text-emerald-800 hover:text-emerald-600 focus:outline-none"
                     >
-                        {/* Small back arrow SVG icon */}
                         <svg
                             xmlns="http://www.w3.org/2000/svg"
                             className="h-6 w-6 mr-1"
@@ -659,347 +763,351 @@ export default function EditieLimitata() {
                     </Link>
                 </div>
 
-                <div className="max-w-6xl mx-auto px-4 md:px-0 md:pb-10">
-                    {/* Rounded container only */}
+                {/* ---------------- HERO ---------------- */}
+                <section className="relative overflow-hidden md:rounded-3xl bg-[#194039] text-[#fbf5ea] shadow-xl">
+                    {/* warm glow behind the cozonaci */}
                     <div
-                        className="relative overflow-hidden rounded-2xl group w-full select-none touch-pan-y"
-                        onTouchStart={handleTouchStart}
-                        onTouchMove={handleTouchMove}
-                        onTouchEnd={handleTouchEnd}
-                    >
-                        {/* Track */}
-                        <div
-                            className="flex transition-transform duration-700 ease-in-out"
-                            style={{
-                                transform: `translateX(-${current * 100}%)`,
-                            }}
-                        >
-                            {slides.map((s) => {
-                                const hasCTA = Boolean(s.ctaHref || s.ctaLabel);
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_75%,rgba(255,196,110,0.28),transparent_60%),radial-gradient(ellipse_at_15%_10%,rgba(242,71,56,0.18),transparent_45%),radial-gradient(ellipse_at_90%_15%,rgba(255,255,255,0.08),transparent_40%)]"
+                    />
+                    <Snowfall />
+                    <FolkBand
+                        id="folk-hero-top"
+                        className="relative opacity-90"
+                    />
 
-                                const handleCTA = (e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
+                    <FolkStar className="cozo-twinkle absolute left-4 top-10 w-6 h-6 md:left-10 md:top-14 md:w-8 md:h-8 text-[#f24738]" />
+                    <FolkStar
+                        className="cozo-twinkle absolute right-5 top-16 w-5 h-5 md:right-12 md:top-12 md:w-7 md:h-7 text-[#f6ead2]"
+                        style={{ animationDelay: "1.2s" }}
+                    />
+                    <FolkStar
+                        className="cozo-twinkle absolute left-[12%] top-[46%] w-4 h-4 text-[#f6ead2] hidden md:block"
+                        style={{ animationDelay: "0.6s" }}
+                    />
+                    <FolkStar
+                        className="cozo-twinkle absolute right-[10%] top-[44%] w-5 h-5 text-[#f24738] hidden md:block"
+                        style={{ animationDelay: "1.8s" }}
+                    />
 
-                                    if (s.ctaHref?.startsWith("#")) {
-                                        // smooth scroll to section
-                                        const target = document.querySelector(
-                                            s.ctaHref,
-                                        );
-                                        if (target) {
-                                            const offset = 100; // adjust if you have a fixed navbar
-                                            const top =
-                                                target.getBoundingClientRect()
-                                                    .top +
-                                                window.scrollY -
-                                                offset;
-                                            window.scrollTo({
-                                                top,
-                                                behavior: "smooth",
-                                            });
-                                        }
-                                    } else if (s.ctaHref) {
-                                        // normal navigation
-                                        window.location.href = s.ctaHref;
-                                    }
-                                };
-
-                                return (
-                                    <a
-                                        key={s.id}
-                                        href={s.link}
-                                        className="min-w-full basis-full shrink-0 block relative"
-                                    >
-                                        <div className="relative w-full h-[58vw] sm:h-[48vw] md:h-[420px] lg:h-[480px]">
-                                            <img
-                                                src={s.img}
-                                                alt={s.title}
-                                                className="absolute inset-0 w-full h-full object-cover"
-                                            />
-                                            <div className="absolute inset-0 bg-black/30" />
-
-                                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-white px-3 sm:px-4">
-                                                {s.variant === "cozonaci" ? (
-                                                    <>
-                                                        <span className="inline-block bg-red-600/90 text-white text-xs sm:text-sm font-bold px-3 py-1 rounded-full mb-3">
-                                                            EDIȚIE LIMITATĂ
-                                                        </span>
-                                                        <h1 className="text-lg sm:text-2xl md:text-4xl font-bold mb-2 drop-shadow">
-                                                            {s.title}
-                                                        </h1>
-                                                        <p className="text-xs sm:text-sm md:text-base opacity-95">
-                                                            {s.subtitle}
-                                                        </p>
-                                                        {hasCTA && (
-                                                            <button
-                                                                onClick={
-                                                                    handleCTA
-                                                                }
-                                                                className="mt-8 px-5 py-2 rounded-md font-bold bg-emerald-800 hover:bg-red-500 transition hidden md:block"
-                                                            >
-                                                                {s.ctaLabel ||
-                                                                    "Află mai mult"}
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <h1 className="text-lg sm:text-xl md:text-4xl font-bold mb-1 sm:mb-2 drop-shadow">
-                                                            {s.title}
-                                                        </h1>
-                                                        <h2 className="text-xs sm:text-sm md:text-base opacity-95 leading-snug">
-                                                            {s.subtitle}
-                                                        </h2>
-                                                        {hasCTA && (
-                                                            <button
-                                                                onClick={
-                                                                    handleCTA
-                                                                }
-                                                                className="mt-8 px-4 py-2 rounded-md font-semibold bg-red-600 hover:bg-red-700 transition hidden md:block"
-                                                            >
-                                                                {s.ctaLabel}
-                                                            </button>
-                                                        )}
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </a>
-                                );
-                            })}
-                        </div>
-
-                        {/* Subtle, contextual arrows (outside links) */}
-                        {hasPrev && (
-                            <button
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    prev();
-                                }}
-                                aria-label="Previous slide"
-                                className="absolute left-2 sm:left-3 md:left-5 top-1/2 -translate-y-1/2 z-20
-                       text-white/70 hover:text-white
-                       bg-white/10 hover:bg-white/20
-                       opacity-60 group-hover:opacity-100
-                       p-2 rounded-full backdrop-blur-sm transition hidden md:block"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    className="w-5 h-5 md:w-6 md:h-6"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M15.75 19.5 8.25 12l7.5-7.5"
-                                    />
-                                </svg>
-                            </button>
-                        )}
-
-                        {hasNext && (
-                            <button
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    next();
-                                }}
-                                aria-label="Next slide"
-                                className="absolute right-2 sm:right-3 md:right-5 top-1/2 -translate-y-1/2 z-20
-                       text-white/70 hover:text-white
-                       bg-white/10 hover:bg-white/20
-                       opacity-60 group-hover:opacity-100
-                       p-2 rounded-full backdrop-blur-sm transition hidden md:block"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    className="w-5 h-5 md:w-6 md:h-6"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="m8.25 4.5 7.5 7.5-7.5 7.5"
-                                    />
-                                </svg>
-                            </button>
-                        )}
-
-                        {/* Dots */}
-                        <div className="absolute bottom-2 sm:bottom-3 left-0 right-0 flex justify-center gap-2 z-20">
-                            {slides.map((_, i) => (
-                                <button
-                                    key={i}
-                                    onClick={(e) => {
-                                        e.preventDefault();
-                                        setCurrent(i);
-                                    }}
-                                    aria-label={`Go to slide ${i + 1}`}
-                                    className={`h-2.5 rounded-full transition-all ${
-                                        current === i
-                                            ? "w-6 bg-white"
-                                            : "w-2.5 bg-white/50 hover:bg-white/70"
-                                    }`}
-                                />
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <h1 className="text-sm md:text-md text-center mt-6 px-4 md:px-0">
-                        Livrare în: Brașov, Ghimbav, Cristian, Sânpetru, Stupini
-                        și Hărman
-                    </h1>
-                </div>
-
-                {/* Delivery badges */}
-                <div className="grid grid-cols-2 divide-x divide-gray-300 mt-6 text-center font-bold text-gray-400 px-4 md:px-0">
-                    <div className="flex flex-col items-center justify-center text-sm">
-                        <span className="text-lg text-black">18.00 RON</span>
-                        <span className="text-xs">livrare</span>
-                    </div>
-                    <div className="flex flex-col items-center justify-center text-sm">
-                        <span className="text-lg text-black">între 2 - 24</span>
-                        <span className="text-xs">zile</span>
-                    </div>
-                </div>
-
-                {/* --- BUNDLE CARD (full width, first) --- */}
-                <section id="cozonac" className="mt-10 px-4 md:px-0">
-                    <h2 className="text-2xl md:text-3xl font-bold text-center mb-8">
-                        Cozonac – Alege varianta
-                    </h2>
-
-                    <div
-                        className="flex flex-col md:flex-row bg-white border border-gray-200 rounded-lg shadow-md md:shadow-none hover:shadow-md transition overflow-hidden mb-8"
-                        onClick={() => openModal(BUNDLE_PRODUCT)}
-                    >
-                        {/* Image */}
-                        <div className="w-full md:w-72 relative">
-                            <img
-                                src={BUNDLE_PRODUCT.image}
-                                alt={BUNDLE_PRODUCT.name}
-                                loading="lazy"
-                                className="w-full h-48 md:h-full object-cover"
-                            />
-                            <span className="absolute top-3 right-3 bg-black/60 text-white text-xs font-semibold px-2 py-1 rounded">
-                                Pachet 3x
+                    <div className="relative px-5 pt-8 md:pt-12 text-center">
+                        <span className="inline-flex items-center gap-2 rounded-full bg-[#f24738] px-4 py-1.5 text-xs md:text-sm font-bold uppercase tracking-wider text-white shadow-lg">
+                            <span className="relative flex h-2 w-2">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+                                <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
                             </span>
-                        </div>
+                            Comenzile au început!
+                        </span>
 
-                        {/* Text */}
-                        <div className="flex-1 p-4 md:p-6">
-                            <div className="flex items-center gap-2 mb-2">
-                                <span className="inline-block bg-emerald-700 text-white text-xs font-bold px-2 py-1 rounded">
-                                    PACHET
-                                </span>
-                                <span className="inline-block bg-black/70 text-white text-xs font-bold px-2 py-1 rounded">
-                                    3 × 750 g
-                                </span>
-                                {BUNDLE_PRODUCT.originalPrice && (
-                                    <span className="inline-block bg-red-600 text-white text-xs font-bold px-2 py-1 rounded">
-                                        DISCOUNT
+                        <h1 className="mt-5 text-4xl sm:text-5xl md:text-6xl font-bold leading-[1.05] tracking-tight drop-shadow-[0_3px_0_rgba(0,0,0,0.25)]">
+                            Cozonacii lui Oșu
+                            <span className="block text-[#ffcf7a]">
+                                de Crăciun
+                            </span>
+                        </h1>
+
+                        <p className="mt-4 max-w-xl mx-auto text-sm md:text-lg text-[#fbf5ea]/85">
+                            Patru cozonaci artizanali, frământați ca acasă și{" "}
+                            <strong className="text-white">
+                                toți înveliți în ciocolată
+                            </strong>
+                            . Alege-ți preferatul sau ia-i pe toți patru.
+                        </p>
+
+                        {(daysToChristmas >= 0 || canStillOrder) && (
+                            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs md:text-sm font-bold">
+                                {daysToChristmas > 1 && (
+                                    <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20 backdrop-blur-sm">
+                                        🎄 Mai sunt {zile(daysToChristmas)} până
+                                        la Crăciun
+                                    </span>
+                                )}
+                                {daysToChristmas === 1 && (
+                                    <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
+                                        🎄 Mâine e Crăciunul!
+                                    </span>
+                                )}
+                                {daysToChristmas === 0 && (
+                                    <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">
+                                        🎄 Crăciun fericit!
+                                    </span>
+                                )}
+                                {canStillOrder && (
+                                    <span className="rounded-full bg-[#ffcf7a] px-3 py-1.5 text-[#194039]">
+                                        Comandă până pe{" "}
+                                        {lastOrderDateObj.getDate()} decembrie
+                                        pentru livrare până în Ajun
                                     </span>
                                 )}
                             </div>
-                            <h3 className="text-xl font-bold mb-1">
-                                {BUNDLE_PRODUCT.name}
-                            </h3>
-                            <p className="text-gray-600 text-sm italic mb-2">
-                                {BUNDLE_PRODUCT.description}
-                            </p>
-                            <p className="text-gray-600 text-sm italic mb-2">
-                                {BUNDLE_PRODUCT.gramaj}
-                            </p>
-
-                            {/* Discounted price display */}
-                            <div className="mt-3 flex items-baseline gap-2">
-                                {BUNDLE_PRODUCT.originalPrice && (
-                                    <span className="text-gray-500 line-through">
-                                        {(
-                                            BUNDLE_PRODUCT.originalPrice / 100
-                                        ).toFixed(2)}{" "}
-                                        RON
-                                    </span>
-                                )}
-                                <span className="text-2xl font-extrabold text-red-600">
-                                    {(BUNDLE_PRODUCT.basePrice / 100).toFixed(
-                                        2,
-                                    )}{" "}
-                                    RON
-                                </span>
-                            </div>
-
-                            <button
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    openModal(BUNDLE_PRODUCT);
-                                }}
-                                className="mt-4 bg-emerald-800 text-white px-5 py-2 text-sm rounded font-bold hover:bg-red-500"
-                            >
-                                Alege pachetul
-                            </button>
-                        </div>
+                        )}
                     </div>
 
-                    {/* --- SINGLE PRODUCTS (3 columns) --- */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        {COZONAC_PRODUCTS.map((p) => (
-                            <div
+                    {/* the four cozonaci */}
+                    <div className="relative mt-6 md:mt-4 grid grid-cols-2 md:grid-cols-4 gap-x-2 gap-y-4 px-3 md:px-8">
+                        {COZONAC_PRODUCTS.map((p, i) => (
+                            <button
                                 key={p.id}
-                                className="flex flex-col bg-white border border-gray-200 rounded-lg shadow-md md:shadow-none hover:shadow-md transition overflow-hidden"
+                                type="button"
                                 onClick={() => openModal(p)}
+                                className="group relative flex flex-col items-center focus:outline-none"
+                                aria-label={`Vezi ${p.title}`}
                             >
-                                <div className="relative w-full h-48">
+                                <div
+                                    className="cozo-float w-full"
+                                    style={{
+                                        animationDelay: `${i * 0.7}s`,
+                                        "--tilt": `${i % 2 ? 2 : -2}deg`,
+                                    }}
+                                >
                                     <img
                                         src={p.image}
-                                        alt={p.name}
-                                        loading="lazy"
-                                        className="absolute inset-0 w-full h-full object-cover"
+                                        alt={p.title}
+                                        className="mx-auto w-full max-w-[240px] drop-shadow-[0_22px_18px_rgba(0,0,0,0.45)] transition duration-300 group-hover:scale-105 group-focus-visible:scale-105"
                                     />
-                                    <span className="absolute top-3 right-3 bg-black/60 text-white text-xs font-semibold px-2 py-1 rounded">
-                                        Limited
+                                </div>
+                                <span
+                                    className={`-mt-3 md:-mt-2 relative z-10 rounded-full bg-[#fbf5ea] px-3 py-1 text-xs md:text-sm font-bold text-[#194039] shadow-md ring-2 ring-[#f24738]/70 transition group-hover:bg-white ${
+                                        i % 2 ? "rotate-2" : "-rotate-2"
+                                    }`}
+                                >
+                                    {p.label}
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* price ribbon + CTAs */}
+                    <div className="relative mt-8 flex flex-col items-center gap-4 px-5 pb-10">
+                        <div className="flex items-center gap-4 rounded-2xl bg-[#f24738] px-6 py-3 text-white shadow-2xl ring-4 ring-white/15">
+                            <FolkStar className="hidden sm:block w-6 h-6 text-white/80" />
+                            <span className="text-4xl md:text-5xl font-bold leading-none">
+                                {lei(COZONAC_PRODUCTS[0].basePrice)}
+                            </span>
+                            <span className="border-l border-white/40 pl-4 text-left text-xs md:text-sm leading-tight">
+                                750 g
+                                <br />
+                                bucata
+                            </span>
+                            <FolkStar className="hidden sm:block w-6 h-6 text-white/80" />
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={() => scrollToId("cozonac")}
+                                className="cozo-shine rounded-full bg-[#fbf5ea] px-7 py-3 font-bold text-[#194039] shadow-lg transition hover:bg-white hover:scale-[1.03]"
+                            >
+                                Comandă acum
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => scrollToId("pachet")}
+                                className="rounded-full px-6 py-3 font-bold text-[#fbf5ea] ring-2 ring-[#fbf5ea]/60 transition hover:bg-white/10"
+                            >
+                                Pachetul de 4 · {lei(BUNDLE_PRODUCT.basePrice)}
+                            </button>
+                        </div>
+                    </div>
+
+                    <FolkBand
+                        id="folk-hero-bottom"
+                        className="relative opacity-90"
+                    />
+                </section>
+
+                {/* ---------------- INFO STRIP ---------------- */}
+                <section className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 px-4 md:px-0">
+                    {[
+                        {
+                            icon: ICONS.truck,
+                            title: "Livrare la ușa ta",
+                            text: `În ${DELIVERY_CITIES}.`,
+                        },
+                        {
+                            icon: ICONS.gift,
+                            title: "Transport gratuit peste 60 lei",
+                            text: "Sub 60 lei, transportul e 18 lei. Doi cozonaci și ai scăpat de el.",
+                        },
+                        {
+                            icon: ICONS.calendar,
+                            title: "Tu alegi ziua",
+                            text: "Programezi livrarea cu cel puțin 2 zile înainte, până pe 24 decembrie.",
+                        },
+                    ].map((b) => (
+                        <div
+                            key={b.title}
+                            className="flex items-start gap-3 rounded-2xl bg-[#fbf5ea] p-4 ring-1 ring-[#eadfc9]"
+                        >
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#194039] text-[#fbf5ea]">
+                                <Icon d={b.icon} className="w-6 h-6" />
+                            </span>
+                            <div>
+                                <p className="font-bold text-[#194039]">
+                                    {b.title}
+                                </p>
+                                <p className="text-sm text-gray-600">
+                                    {b.text}
+                                </p>
+                            </div>
+                        </div>
+                    ))}
+                </section>
+
+                {/* ---------------- THE FOUR ---------------- */}
+                <section id="cozonac" className="mt-14 px-4 md:px-0">
+                    <div className="text-center mb-8">
+                        <p className="flex items-center justify-center gap-2 text-sm font-bold uppercase tracking-widest text-[#f24738]">
+                            <FolkStar className="w-4 h-4" />
+                            Ediția de Crăciun
+                            <FolkStar className="w-4 h-4" />
+                        </p>
+                        <h2 className="mt-2 text-3xl md:text-4xl font-bold text-[#194039]">
+                            Alege-ți cozonacul
+                        </h2>
+                        <p className="mt-2 text-gray-600">
+                            Toți au 750 g, sunt făcuți în casă și{" "}
+                            <strong>înveliți în ciocolată</strong>.
+                        </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                        {COZONAC_PRODUCTS.map((p, i) => (
+                            <article
+                                key={p.id}
+                                onClick={() => openModal(p)}
+                                className="group relative flex cursor-pointer flex-col overflow-hidden rounded-3xl bg-white ring-1 ring-[#eadfc9] shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl"
+                            >
+                                <div className="relative aspect-[4/3] bg-[radial-gradient(circle_at_50%_60%,#ffffff_0%,#f6ead2_75%)]">
+                                    <img
+                                        src={p.image}
+                                        alt={p.title}
+                                        loading="lazy"
+                                        className={`absolute inset-0 m-auto w-[74%] drop-shadow-[0_16px_14px_rgba(70,35,10,0.28)] transition duration-500 group-hover:scale-[1.06] ${
+                                            i % 2
+                                                ? "group-hover:rotate-2"
+                                                : "group-hover:-rotate-2"
+                                        }`}
+                                    />
+                                    <span
+                                        className={`absolute left-3 top-3 -rotate-3 rounded-full px-3 py-1 text-xs font-bold text-white shadow ${p.accent}`}
+                                    >
+                                        {p.label}
                                     </span>
                                 </div>
 
-                                <div className="flex-1 p-4 md:p-5 flex flex-col">
-                                    <h3 className="text-lg font-bold mb-1">
-                                        {p.name}
+                                <div className="flex flex-1 flex-col p-5">
+                                    <h3 className="text-lg font-bold leading-snug text-[#194039]">
+                                        {p.title}
                                     </h3>
-                                    <p className="text-gray-600 text-sm italic mb-2 line-clamp-3">
-                                        {p.description}
+                                    <p className="mt-1 text-sm text-gray-600">
+                                        {p.tagline}
                                     </p>
-                                    <p className="text-gray-600 text-sm italic mb-3">
-                                        {p.gramaj}
-                                    </p>
-
-                                    <div className="mt-auto">
-                                        <span className="text-2xl font-bold">
-                                            {(p.basePrice / 100).toFixed(2)} RON
+                                    <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                                        <span className="rounded-full bg-[#194039]/10 px-2 py-0.5 text-[#194039]">
+                                            {p.gramaj}
                                         </span>
-                                        <span className="text-gray-500 text-sm mx-2">
-                                            de la
+                                        <span className="rounded-full bg-amber-900/10 px-2 py-0.5 text-amber-900">
+                                            Învelit în ciocolată
                                         </span>
+                                    </div>
 
+                                    <div className="mt-auto flex items-end justify-between gap-2 pt-5">
+                                        <span className="whitespace-nowrap text-2xl lg:text-xl xl:text-2xl font-bold text-[#194039]">
+                                            {lei(p.basePrice)}
+                                        </span>
                                         <button
+                                            type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                openModal(p);
+                                                addProductToCart(p);
                                             }}
-                                            className="mt-3 bg-emerald-800 text-white px-5 py-2 text-sm rounded font-bold hover:bg-red-500"
+                                            className="flex items-center gap-1.5 rounded-full bg-[#194039] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#f24738] active:scale-95"
                                         >
-                                            Adauga în coș
+                                            <Icon
+                                                d={ICONS.cart}
+                                                className="w-4 h-4"
+                                            />
+                                            Adaugă
                                         </button>
                                     </div>
                                 </div>
-                            </div>
+                            </article>
                         ))}
+                    </div>
+                </section>
+
+                {/* ---------------- THE PACK OF 4 ---------------- */}
+                <section id="pachet" className="mt-14 px-4 md:px-0">
+                    <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#f24738] via-[#d9352a] to-[#a8231a] text-white shadow-xl">
+                        <FolkBand id="folk-pack" className="opacity-70" />
+                        <FolkStar className="cozo-twinkle absolute right-6 top-8 w-7 h-7 text-white/70" />
+                        <FolkStar
+                            className="cozo-twinkle absolute left-6 bottom-8 w-5 h-5 text-[#ffcf7a] hidden md:block"
+                            style={{ animationDelay: "1s" }}
+                        />
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 items-center gap-6 p-6 md:p-10">
+                            <button
+                                type="button"
+                                onClick={() => openModal(BUNDLE_PRODUCT)}
+                                className="relative mx-auto w-full max-w-[420px] focus:outline-none"
+                                aria-label="Vezi pachetul de 4"
+                            >
+                                <div className="absolute inset-[8%] rounded-full bg-[#fbf5ea]/95 shadow-inner" />
+                                <BundleArt className="relative aspect-square transition duration-500 hover:scale-[1.03]" />
+                            </button>
+
+                            <div>
+                                <span className="inline-block rounded-full bg-white px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#d9352a]">
+                                    Cadoul perfect
+                                </span>
+                                <h2 className="mt-3 text-3xl md:text-4xl font-bold leading-tight">
+                                    Toți 4 cozonacii, într-un singur pachet
+                                </h2>
+                                <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm md:text-base">
+                                    {COZONAC_PRODUCTS.map((p) => (
+                                        <li
+                                            key={p.id}
+                                            className="flex items-center gap-2"
+                                        >
+                                            <Icon
+                                                d={ICONS.check}
+                                                className="w-5 h-5 shrink-0 text-[#ffcf7a]"
+                                            />
+                                            {p.label}
+                                        </li>
+                                    ))}
+                                </ul>
+                                <p className="mt-3 text-sm text-white/85">
+                                    {BUNDLE_PRODUCT.gramaj} · toți înveliți în
+                                    ciocolată · transport gratuit
+                                </p>
+
+                                <div className="mt-5 flex flex-wrap items-end gap-3">
+                                    <span className="text-lg text-white/70 line-through">
+                                        {lei(BUNDLE_PRODUCT.originalPrice)}
+                                    </span>
+                                    <span className="text-4xl md:text-5xl font-bold leading-none">
+                                        {lei(BUNDLE_PRODUCT.basePrice)}
+                                    </span>
+                                    <span className="rounded-full bg-[#ffcf7a] px-3 py-1 text-xs font-bold text-[#7a1d14]">
+                                        Economisești {lei(savings)}
+                                    </span>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        addProductToCart(BUNDLE_PRODUCT)
+                                    }
+                                    className="cozo-shine mt-6 flex items-center gap-2 rounded-full bg-white px-7 py-3 font-bold text-[#c22d22] shadow-lg transition hover:scale-[1.03] active:scale-95"
+                                >
+                                    <Icon d={ICONS.cart} className="w-5 h-5" />
+                                    Adaugă pachetul în coș
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </section>
             </main>
@@ -1085,15 +1193,15 @@ export default function EditieLimitata() {
                 </form>
             </section>
 
-            {/* Modal */}
+            {/* Product modal */}
             {selectedProduct && (
                 <div
-                    className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+                    className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
                     onClick={handleClose}
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className={`bg-white p-6 rounded-lg shadow-xl max-w-md w-full relative transform transition duration-300 ease-out ${
+                        className={`relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl transform transition duration-300 ease-out ${
                             isAnimatingOut
                                 ? "animate-fadeOut"
                                 : "animate-fadeIn"
@@ -1101,118 +1209,107 @@ export default function EditieLimitata() {
                     >
                         <button
                             onClick={handleClose}
-                            className="absolute top-2 right-2 text-gray-500 hover:text-black text-xl"
+                            aria-label="Închide"
+                            className="absolute top-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-2xl text-gray-500 shadow hover:text-black"
                         >
                             &times;
                         </button>
 
-                        <img
-                            src={selectedProduct.image}
-                            alt={selectedProduct.name}
-                            loading="lazy"
-                            className="w-full h-48 object-cover rounded mb-4"
-                        />
-
-                        <h3 className="text-2xl font-bold mb-2">
-                            {selectedProduct.name}
-                        </h3>
-                        <p className="text-gray-700 text-sm mb-4">
-                            {selectedProduct.description}
-                        </p>
-
-                        {/* Variants (only if present) */}
-                        {selectedProduct.options?.length > 0 && (
-                            <div className="mb-4">
-                                <label className="block text-gray-700 mb-1">
-                                    Umplutură
-                                </label>
-                                <div className="grid grid-cols-1 gap-2">
-                                    {selectedProduct.options.map((opt) => (
-                                        <label
-                                            key={opt.key}
-                                            className="flex items-center gap-2"
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="cozonac_variant"
-                                                checked={
-                                                    selectedVariant === opt.key
-                                                }
-                                                onChange={() =>
-                                                    setSelectedVariant(opt.key)
-                                                }
-                                            />
-                                            <span className="text-sm">
-                                                {opt.label}
-                                            </span>
-                                            <span className="ml-auto text-sm text-gray-700 font-medium">
-                                                {(opt.price / 100).toFixed(2)}{" "}
-                                                RON
-                                            </span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Weights */}
-                        <div className="mb-4">
-                            <label className="block text-gray-700 mb-1">
-                                Greutate
-                            </label>
-                            <div className="grid grid-cols-2 gap-2">
-                                {selectedProduct.weights?.map((w) => (
-                                    <label
-                                        key={w.key}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <input
-                                            type="radio"
-                                            name="cozonac_weight"
-                                            checked={selectedWeight === w.key}
-                                            onChange={() =>
-                                                setSelectedWeight(w.key)
-                                            }
-                                        />
-                                        <span className="text-sm">
-                                            {w.label}
-                                        </span>
-                                        {w.priceDelta !== 0 && (
-                                            <span className="ml-auto text-xs text-gray-600">
-                                                {w.priceDelta > 0 ? "+" : ""}
-                                                {(w.priceDelta / 100).toFixed(
-                                                    2,
-                                                )}{" "}
-                                                RON
-                                            </span>
-                                        )}
-                                    </label>
-                                ))}
-                            </div>
+                        <div className="relative bg-[radial-gradient(circle_at_50%_60%,#ffffff_0%,#f3e4c6_80%)] px-6 pt-8 pb-4">
+                            {selectedProduct.isBundle ? (
+                                <BundleArt className="mx-auto aspect-square w-60" />
+                            ) : (
+                                <img
+                                    src={selectedProduct.image}
+                                    alt={selectedProduct.title}
+                                    className="mx-auto h-56 object-contain drop-shadow-[0_16px_14px_rgba(70,35,10,0.3)]"
+                                />
+                            )}
+                            <span
+                                className={`absolute left-4 top-4 -rotate-3 rounded-full px-3 py-1 text-xs font-bold text-white shadow ${selectedProduct.accent}`}
+                            >
+                                {selectedProduct.label}
+                            </span>
                         </div>
 
-                        {/* Price: show original (if any) + discounted in red */}
-                        <p className="text-lg font-semibold mb-4 flex items-baseline gap-2">
-                            {selectedProduct?.originalPrice && (
-                                <span className="text-gray-500 line-through">
-                                    {(
-                                        selectedProduct.originalPrice / 100
-                                    ).toFixed(2)}{" "}
-                                    RON
-                                </span>
-                            )}
-                            <span className="text-2xl font-extrabold text-red-600">
-                                {(getEffectivePrice() / 100).toFixed(2)} RON
-                            </span>
-                        </p>
+                        <div className="p-6">
+                            <h3 className="text-2xl font-bold leading-tight text-[#194039]">
+                                {selectedProduct.title}
+                            </h3>
+                            <p className="mt-2 text-gray-700">
+                                {selectedProduct.tagline}
+                            </p>
+                            <p className="mt-3 text-xs leading-relaxed text-gray-500">
+                                {selectedProduct.description}
+                            </p>
 
-                        <button
-                            onClick={addToCart}
-                            className="w-full bg-emerald-800 text-white py-2 rounded hover:bg-red-500 font-bold"
-                        >
-                            Adaugă în coș
-                        </button>
+                            <div className="mt-4 flex flex-wrap gap-2">
+                                {selectedProduct.weights?.map((w) => (
+                                    <button
+                                        key={w.key}
+                                        type="button"
+                                        onClick={() => setSelectedWeight(w.key)}
+                                        className={`rounded-full px-3 py-1 text-sm font-bold ring-1 transition ${
+                                            selectedWeight === w.key
+                                                ? "bg-[#194039] text-white ring-[#194039]"
+                                                : "bg-white text-[#194039] ring-gray-300"
+                                        }`}
+                                    >
+                                        {w.label}
+                                    </button>
+                                ))}
+                                <span className="rounded-full bg-amber-900/10 px-3 py-1 text-sm font-bold text-amber-900">
+                                    Învelit în ciocolată
+                                </span>
+                            </div>
+
+                            <p className="mt-5 mb-4 flex items-baseline gap-3">
+                                {selectedProduct.originalPrice && (
+                                    <span className="text-gray-500 line-through">
+                                        {lei(selectedProduct.originalPrice)}
+                                    </span>
+                                )}
+                                <span className="text-3xl font-bold text-[#f24738]">
+                                    {lei(
+                                        priceFor(
+                                            selectedProduct,
+                                            selectedWeight,
+                                        ),
+                                    )}
+                                </span>
+                            </p>
+
+                            <button
+                                onClick={addToCart}
+                                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#194039] py-3 font-bold text-white transition hover:bg-[#f24738] active:scale-[0.98]"
+                            >
+                                <Icon d={ICONS.cart} className="w-5 h-5" />
+                                Adaugă în coș
+                            </button>
+                        </div>
                     </div>
+                </div>
+            )}
+
+            {/* Added-to-cart toast */}
+            {addedToast && (
+                <div
+                    role="status"
+                    className="cozo-toast fixed left-1/2 bottom-24 md:bottom-8 z-40 flex w-[calc(100%-2rem)] max-w-sm items-center gap-3 rounded-2xl bg-[#194039] px-4 py-3 text-white shadow-2xl ring-1 ring-white/10"
+                >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f24738]">
+                        <Icon d={ICONS.check} className="w-5 h-5" />
+                    </span>
+                    <p className="flex-1 text-sm leading-snug">
+                        <strong>{addedToast}</strong> a fost adăugat în coș.
+                    </p>
+                    <button
+                        type="button"
+                        onClick={openCart}
+                        className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#194039] hover:bg-[#ffcf7a]"
+                    >
+                        Vezi coșul
+                    </button>
                 </div>
             )}
 

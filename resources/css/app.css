@@ -96,3 +96,109 @@
 .animate-fadeOut {
     animation: fadeOut 0.3s forwards;
 }
+
+/* ---------- Cozonacii de Crăciun (/editie-speciala) ---------- */
+@keyframes cozo-snow {
+    from {
+        transform: translate3d(0, -20px, 0);
+    }
+    to {
+        transform: translate3d(var(--drift, 30px), 900px, 0);
+    }
+}
+
+@keyframes cozo-float {
+    0%,
+    100% {
+        transform: translateY(0) rotate(var(--tilt, 0deg));
+    }
+    50% {
+        transform: translateY(-10px) rotate(var(--tilt, 0deg));
+    }
+}
+
+@keyframes cozo-twinkle {
+    0%,
+    100% {
+        opacity: 0.25;
+        transform: scale(0.8);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.15);
+    }
+}
+
+@keyframes cozo-shine {
+    0% {
+        transform: translateX(-120%) skewX(-20deg);
+    }
+    60%,
+    100% {
+        transform: translateX(260%) skewX(-20deg);
+    }
+}
+
+@keyframes cozo-pop {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 16px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0) scale(1);
+    }
+}
+
+.cozo-snowflake {
+    position: absolute;
+    top: -12px;
+    border-radius: 9999px;
+    background: #fff;
+    pointer-events: none;
+    animation: cozo-snow linear infinite;
+}
+
+.cozo-float {
+    animation: cozo-float 5s ease-in-out infinite;
+}
+
+.cozo-twinkle {
+    animation: cozo-twinkle 2.6s ease-in-out infinite;
+}
+
+.cozo-shine {
+    position: relative;
+    overflow: hidden;
+}
+
+.cozo-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        rgba(255, 255, 255, 0.45),
+        transparent
+    );
+    animation: cozo-shine 3.2s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.cozo-toast {
+    animation: cozo-pop 0.25s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cozo-snowflake,
+    .cozo-float,
+    .cozo-twinkle,
+    .cozo-shine::after {
+        animation: none;
+    }
+    .cozo-snowflake {
+        display: none;
+    }
+}

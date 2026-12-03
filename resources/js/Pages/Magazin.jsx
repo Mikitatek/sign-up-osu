@@ -136,7 +136,7 @@ export default function ShopPage() {
         {
             id: 2,
             variant: "cozonaci",
-            img: "/img/cozonaci.jpeg",
+            img: "/img/cozonaci-craciun.webp",
             title: "Cozonac Artizanal de Crăciun",
             subtitle:
                 "Disponibil doar în sezon • Făcut în casă și cu umplutură generoasă",
