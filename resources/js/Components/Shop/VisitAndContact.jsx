@@ -16,6 +16,8 @@ const inputCls =
 export default function VisitAndContact() {
     const form = useRef(null);
     const [status, setStatus] = useState({ message: "", success: null });
+    // Google Maps sets its own cookies, so the map loads only on request
+    const [showMap, setShowMap] = useState(false);
     const open = isStoreOpen();
 
     const send = (e) => {
@@ -148,15 +150,38 @@ export default function VisitAndContact() {
                     </div>
 
                     <div className="lg:col-span-3 h-80 lg:h-auto min-h-[320px] overflow-hidden rounded-3xl ring-1 ring-gray-200 shadow-sm">
-                        <iframe
-                            title={`Locație ${STORE.name}`}
-                            src={MAP_EMBED_URL}
-                            className="h-full w-full"
-                            style={{ border: 0 }}
-                            allowFullScreen=""
-                            loading="lazy"
-                            referrerPolicy="no-referrer-when-downgrade"
-                        />
+                        {showMap ? (
+                            <iframe
+                                title={`Locație ${STORE.name}`}
+                                src={MAP_EMBED_URL}
+                                className="h-full w-full"
+                                style={{ border: 0 }}
+                                allowFullScreen=""
+                                loading="lazy"
+                                referrerPolicy="no-referrer-when-downgrade"
+                            />
+                        ) : (
+                            <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#eef3ef] p-6 text-center">
+                                <Icon
+                                    d={ICONS.pin}
+                                    className="h-12 w-12 text-[#f24738]"
+                                />
+                                <p className="text-lg font-bold text-[#194039]">
+                                    {STORE.place}, {STORE.street}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMap(true)}
+                                    className="rounded-full bg-[#194039] px-6 py-3 font-bold text-white transition hover:bg-[#245a50]"
+                                >
+                                    Arată harta
+                                </button>
+                                <p className="max-w-xs text-xs text-gray-500">
+                                    Harta e afișată de Google Maps, care poate
+                                    folosi cookie-uri proprii.
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
             </section>

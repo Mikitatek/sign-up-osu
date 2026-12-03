@@ -114,7 +114,7 @@ export default function Footer() {
                     <button
                         onClick={() =>
                             window.dispatchEvent(
-                                new Event("osu:open-cookie-settings")
+                                new Event("osu:open-cookie-settings"),
                             )
                         }
                         className="px-3 py-1 border border-transparent hover:border-gray-300 rounded text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition"
@@ -140,17 +140,6 @@ export default function Footer() {
                         <img
                             src="/img/sal.png"
                             alt="ANPC SAL"
-                            className="md:h-16 h-8"
-                        />
-                    </a>
-                    <a
-                        href="https://ec.europa.eu/consumers/odr/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        <img
-                            src="/img/sol.png"
-                            alt="SOL"
                             className="md:h-16 h-8"
                         />
                     </a>

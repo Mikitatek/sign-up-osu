@@ -26,7 +26,12 @@ export function rememberedContact() {
     }
 }
 
-function remember(formData) {
+/** only when the customer asks for it; otherwise anything kept is dropped */
+function remember(formData, wanted) {
+    if (!wanted) {
+        localStorage.removeItem(CONTACT_KEY);
+        return;
+    }
     const keep = Object.fromEntries(
         REMEMBERED.map((k) => [k, formData[k] ?? ""]),
     );
@@ -151,6 +156,9 @@ export default function CartDrawer({
     const [shown, setShown] = useState(false);
     const [step, setStep] = useState("cart");
     const [promoOpen, setPromoOpen] = useState(false);
+    const [keepContact, setKeepContact] = useState(
+        () => Object.keys(rememberedContact()).length > 0,
+    );
 
     useEffect(() => {
         if (open) {
@@ -207,13 +215,14 @@ export default function CartDrawer({
         });
     };
 
+    // the button has to say plainly that the order means paying
     const submitLabel =
         formData.paymentMethod === "card"
             ? `Plătește ${lei(total)}`
-            : "Trimite comanda";
+            : "Comandă cu obligație de plată";
 
     const submit = () => {
-        remember(formData);
+        remember(formData, keepContact);
         onSubmit();
     };
 
@@ -800,6 +809,20 @@ export default function CartDrawer({
                             value={formData.notes}
                             onChange={(e) => set({ notes: e.target.value })}
                         />
+                        <label className="mt-3 flex cursor-pointer items-start gap-3 text-sm text-gray-700">
+                            <input
+                                type="checkbox"
+                                checked={keepContact}
+                                onChange={(e) =>
+                                    setKeepContact(e.target.checked)
+                                }
+                                className="mt-0.5 h-5 w-5 rounded border-gray-300 text-[#194039] focus:ring-[#194039]"
+                            />
+                            <span>
+                                Ține minte numele, telefonul și adresa pe acest
+                                dispozitiv, pentru comanda următoare.
+                            </span>
+                        </label>
                     </Section>
 
                     <div className="origin-left scale-[0.9]">
@@ -888,6 +911,30 @@ export default function CartDrawer({
                                 )}
                                 {submitting ? "Se trimite…" : submitLabel}
                             </button>
+                        )}
+                        {step === "details" && (
+                            <p className="mt-2 text-center text-xs leading-relaxed text-gray-500">
+                                Prin trimiterea comenzii accepți{" "}
+                                <a
+                                    href="/termeni-si-conditii"
+                                    target="_blank"
+                                    rel="noopener"
+                                    className="font-medium text-[#194039] underline"
+                                >
+                                    Termenii și condițiile
+                                </a>
+                                . Datele tale sunt folosite pentru comandă,
+                                conform{" "}
+                                <a
+                                    href="/politica-de-confidentialitate"
+                                    target="_blank"
+                                    rel="noopener"
+                                    className="font-medium text-[#194039] underline"
+                                >
+                                    Politicii de confidențialitate
+                                </a>
+                                .
+                            </p>
                         )}
                         {step === "details" && !detailsOk && (
                             <p className="mt-2 text-center text-xs text-gray-500">
