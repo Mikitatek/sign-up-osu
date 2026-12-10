@@ -24,12 +24,23 @@ class Order extends Model
         OrderStatus::OutForDelivery,
     ];
 
+    /** The board's columns in order; an order can be moved to any of them but Placed. */
+    public const FLOW = [
+        OrderStatus::Placed,
+        OrderStatus::Accepted,
+        OrderStatus::Preparing,
+        OrderStatus::Ready,
+        OrderStatus::OutForDelivery,
+        OrderStatus::Completed,
+    ];
+
     protected $guarded = ['id'];
 
     protected function casts(): array
     {
         return [
             'status' => OrderStatus::class,
+            'is_cozonac' => 'boolean',
             'items' => 'array',
             'discount_percent' => 'float',
             'transport_fee' => 'integer',
@@ -108,6 +119,58 @@ class Order extends Model
             OrderStatus::Completed => $this->isDelivery() ? 'Marchează livrată' : 'Marchează ridicată',
             default => null,
         };
+    }
+
+    /**
+     * Where the staff may move the order on the board, besides cancelling it,
+     * which needs a reason. Back to Placed is not offered: the unaccepted-order
+     * alert watches that column, and accepting is never taken back.
+     */
+    public function canMoveTo(OrderStatus $to): bool
+    {
+        return in_array($this->status, self::FLOW, true)
+            && in_array($to, self::FLOW, true)
+            && $to !== OrderStatus::Placed
+            && $to !== $this->status
+            && ($to !== OrderStatus::OutForDelivery || $this->isDelivery());
+    }
+
+    /** @return list<string> */
+    public function allowedMoves(): array
+    {
+        return collect(self::FLOW)
+            ->filter(fn (OrderStatus $to) => $this->canMoveTo($to))
+            ->map(fn (OrderStatus $to) => $to->value)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Moves the order to any column of the board, forward or back. $from is
+     * the status the person was looking at: when someone else moved the order
+     * in the meantime, nothing changes and the result is false.
+     */
+    public function moveTo(OrderStatus $from, OrderStatus $to, User $by): bool
+    {
+        if ($from !== $this->status || ! $this->canMoveTo($to)) {
+            return false;
+        }
+
+        $changes = ['status' => $to];
+        $target = array_search($to, self::FLOW, true);
+        foreach (self::FLOW as $index => $status) {
+            $column = $status->timestampColumn();
+            if ($index === $target) {
+                $changes[$column] = $this->{$column} ?? now();
+            } elseif ($index > $target) {
+                $changes[$column] = null; // moved back: those steps are still to come
+            }
+        }
+        if ($this->accepted_by === null) {
+            $changes['accepted_by'] = $by->id;
+        }
+
+        return static::whereKey($this->id)->where('status', $from)->update($changes) === 1;
     }
 
     /** how the customer pays, as the staff and the customer read it */

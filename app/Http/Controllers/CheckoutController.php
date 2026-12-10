@@ -248,6 +248,7 @@ class CheckoutController extends Controller
 
         return [
             'items' => $items,
+            'is_cozonac' => $editieItems > 0,
             'discount_percent' => $discount,
             'transport_fee' => $transportFee,
             'total' => $discountedSubtotal + $transportFee,
@@ -273,6 +274,7 @@ class CheckoutController extends Controller
             'scheduled_date' => $form['scheduledDate'] ?? null,
             'scheduled_time' => $form['scheduledTime'] ?? null,
             'items' => $cart['items'],
+            'is_cozonac' => $cart['is_cozonac'],
             'discount_percent' => $cart['discount_percent'],
             'transport_fee' => $cart['transport_fee'],
             'total' => $cart['total'],

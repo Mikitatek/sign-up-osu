@@ -101,6 +101,7 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'verified', 'staff'])->group(function () {
     Route::get('/dashboard/comenzi', [OrderController::class, 'index'])->name('dashboard.orders');
     Route::post('/dashboard/comenzi/{order}/advance', [OrderController::class, 'advance'])->name('dashboard.orders.advance');
+    Route::post('/dashboard/comenzi/{order}/move', [OrderController::class, 'move'])->name('dashboard.orders.move');
     Route::post('/dashboard/comenzi/{order}/cancel', [OrderController::class, 'cancel'])->name('dashboard.orders.cancel');
 });
 

@@ -14,6 +14,7 @@ use App\Services\RecaptchaVerifier;
 use App\Support\CozonacSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Stripe\ApiRequestor;
@@ -177,6 +178,7 @@ class OnlineOrderTest extends TestCase
         $this->postJson('/place-cash-order', $this->cozonacOrder())->assertOk();
 
         $order = Order::sole();
+        $this->assertTrue($order->is_cozonac);
         $this->assertSame(0, $order->transport_fee); // 39,90 lei, still free
         $this->assertSame(3990, $order->total);
         $this->assertSame('2026-12-22', $order->scheduled_date);
@@ -528,12 +530,150 @@ class OnlineOrderTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Dashboard/Orders', false)
-                ->has('waiting', 1)
-                ->where('waiting.0.number', $waiting->fresh()->number)
-                ->where('waiting.0.next_action', 'Acceptă')
-                ->where('waiting.0.can_cancel', true)
-                ->has('active', 0)
-                ->has('finished', 0));
+                ->where('tab', 'site')
+                ->has('orders', 1)
+                ->where('orders.0.number', $waiting->fresh()->number)
+                ->where('orders.0.next_action', 'Acceptă')
+                ->where('orders.0.can_cancel', true)
+                ->where('orders.0.allowed_moves', ['accepted', 'preparing', 'ready', 'completed'])
+                ->where('orders.0.transport_fee', 0)
+                ->where('orders.0.discount_percent', 0)
+                ->where('counts.site', ['waiting' => 1, 'open' => 1])
+                ->where('counts.cozonaci', ['waiting' => 0, 'open' => 0]));
+    }
+
+    public function test_cozonac_orders_have_a_board_of_their_own(): void
+    {
+        $kurtos = $this->placedOrder();
+        $cozonac = $this->cozonacBoardOrder('2026-12-23', [['name' => 'Cozonac cu mac', 'option' => '750 g', 'quantity' => 2]]);
+        $this->cozonacBoardOrder('2026-12-22', [['name' => 'Cozonac cu mac', 'option' => '750 g', 'quantity' => 1]]);
+        $this->cozonacBoardOrder('2026-12-22', [
+            ['name' => 'Cozonac cu mac', 'option' => '750 g', 'quantity' => 3],
+            ['name' => 'Cozonac cu nucă', 'option' => '-', 'quantity' => 1],
+        ]);
+        $baked = $this->cozonacBoardOrder('2026-12-22', [['name' => 'Cozonac cu nucă', 'option' => '-', 'quantity' => 5]]);
+        $baked->update(['status' => OrderStatus::Ready, 'ready_at' => now()]);
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->get(route('dashboard.orders'))
+            ->assertInertia(fn ($page) => $page
+                ->has('orders', 1)
+                ->where('orders.0.id', $kurtos->id)
+                ->where('production', []));
+
+        $this->actingAs($admin)->get(route('dashboard.orders', ['tab' => 'cozonaci']))
+            ->assertInertia(fn ($page) => $page
+                ->where('tab', 'cozonaci')
+                ->has('orders', 4)
+                ->where('orders.0.scheduled_date', '2026-12-22') // by the day they go out
+                ->where('orders.3.id', $cozonac->id)
+                ->where('counts.cozonaci', ['waiting' => 3, 'open' => 4])
+                ->where('production', [
+                    ['date' => '2026-12-22', 'orders' => 2, 'items' => [
+                        ['name' => 'Cozonac cu mac (750 g)', 'quantity' => 4],
+                        ['name' => 'Cozonac cu nucă', 'quantity' => 1],
+                    ]],
+                    ['date' => '2026-12-23', 'orders' => 1, 'items' => [
+                        ['name' => 'Cozonac cu mac (750 g)', 'quantity' => 2],
+                    ]],
+                ]));
+    }
+
+    public function test_an_order_can_be_moved_to_any_column_and_back(): void
+    {
+        $admin = $this->admin();
+        $order = $this->placedOrder();
+        $order->update(['delivery_type' => 'livrare', 'street' => 'Str. Lungă 1', 'city' => 'Brașov']);
+
+        $this->move($admin, $order, OrderStatus::Placed, OrderStatus::Ready)->assertRedirect();
+        $order->refresh();
+        $this->assertSame(OrderStatus::Ready, $order->status);
+        $this->assertSame($admin->id, $order->accepted_by);
+        $this->assertNotNull($order->ready_at);
+
+        $this->move($admin, $order, OrderStatus::Ready, OrderStatus::Completed);
+        $this->assertNotNull($order->fresh()->completed_at);
+
+        $this->move($admin, $order, OrderStatus::Completed, OrderStatus::Preparing);
+        $order->refresh();
+        $this->assertSame(OrderStatus::Preparing, $order->status);
+        $this->assertNotNull($order->preparing_at);
+        $this->assertNull($order->ready_at);
+        $this->assertNull($order->completed_at);
+        $this->assertTrue($order->isCancellable());
+    }
+
+    public function test_the_board_refuses_moves_that_make_no_sense(): void
+    {
+        $admin = $this->admin();
+        $pickup = $this->placedOrder();
+
+        $this->move($admin, $pickup, OrderStatus::Placed, OrderStatus::OutForDelivery);
+        $this->move($admin, $pickup, OrderStatus::Placed, OrderStatus::Cancelled); // needs a reason
+        $this->move($admin, $pickup, OrderStatus::Placed, OrderStatus::PendingPayment);
+        $this->assertSame(OrderStatus::Placed, $pickup->fresh()->status);
+
+        $this->move($admin, $pickup, OrderStatus::Placed, OrderStatus::Accepted);
+        $this->move($admin, $pickup, OrderStatus::Accepted, OrderStatus::Placed); // the alert watches Placed
+        $this->assertSame(OrderStatus::Accepted, $pickup->fresh()->status);
+
+        $cancelled = $this->placedOrder();
+        $cancelled->update(['status' => OrderStatus::Cancelled, 'cancelled_at' => now()]);
+        $this->move($admin, $cancelled, OrderStatus::Cancelled, OrderStatus::Accepted);
+        $this->assertSame(OrderStatus::Cancelled, $cancelled->fresh()->status);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_a_move_from_a_status_the_order_no_longer_has_changes_nothing(): void
+    {
+        $admin = $this->admin();
+        $order = $this->placedOrder();
+        $this->move($admin, $order, OrderStatus::Placed, OrderStatus::Preparing);
+
+        $this->move($admin, $order, OrderStatus::Placed, OrderStatus::Accepted)
+            ->assertSessionHas('error');
+
+        $this->assertSame(OrderStatus::Preparing, $order->fresh()->status);
+    }
+
+    public function test_only_staff_can_move_orders(): void
+    {
+        $order = $this->placedOrder();
+        $data = ['from' => 'placed', 'to' => 'accepted'];
+
+        $this->post(route('dashboard.orders.move', $order), $data)->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create())->post(route('dashboard.orders.move', $order), $data)->assertForbidden();
+
+        $this->assertSame(OrderStatus::Placed, $order->fresh()->status);
+    }
+
+    public function test_orders_placed_before_the_split_are_sorted_onto_their_board(): void
+    {
+        $this->artisan('migrate:rollback', ['--path' => 'database/migrations/2026_12_10_120000_add_is_cozonac_to_orders_table.php'])->assertSuccessful();
+
+        $cozonacProduct = $this->product(['slug' => 'cozonac-mac-2026', 'name' => 'Cozonac cu mac', 'category' => 'Ediție limitată']);
+        $kurtosProduct = $this->product();
+        $insert = fn (array $items) => DB::table('orders')->insertGetId([
+            'number' => 'OSU-'.uniqid(),
+            'status' => 'placed',
+            'payment_method' => 'cash',
+            'contact_name' => 'Ion',
+            'contact_phone' => '07',
+            'contact_email' => 'ion@example.test',
+            'delivery_type' => 'ridicare',
+            'items' => json_encode($items),
+            'total' => 100,
+        ]);
+        $byProduct = $insert([['product_id' => $cozonacProduct->id, 'name' => 'Pachet de sărbători', 'quantity' => 1]]);
+        $byName = $insert([['product_id' => 999, 'name' => 'Cozonac Artizanal cu Zmeură', 'quantity' => 1]]);
+        $kurtos = $insert([['product_id' => $kurtosProduct->id, 'name' => 'Kurtos Test', 'quantity' => 2]]);
+
+        $this->artisan('migrate')->assertSuccessful();
+
+        $this->assertTrue(Order::find($byProduct)->is_cozonac);
+        $this->assertTrue(Order::find($byName)->is_cozonac);
+        $this->assertFalse(Order::find($kurtos)->is_cozonac);
+        $this->assertSame(3, Order::count());
     }
 
     public function test_accepting_stops_the_order_waiting_and_records_who_did_it(): void
@@ -728,6 +868,20 @@ class OnlineOrderTest extends TestCase
     {
         return $this->actingAs($admin)
             ->post(route('dashboard.orders.advance', $order), ['from' => $from->value]);
+    }
+
+    private function move(User $admin, Order $order, OrderStatus $from, OrderStatus $to)
+    {
+        return $this->actingAs($admin)
+            ->post(route('dashboard.orders.move', $order), ['from' => $from->value, 'to' => $to->value]);
+    }
+
+    private function cozonacBoardOrder(string $date, array $items): Order
+    {
+        $order = $this->placedOrder();
+        $order->update(['is_cozonac' => true, 'scheduled_date' => $date, 'items' => $items]);
+
+        return $order;
     }
 
     private function paidCardOrder(): Order

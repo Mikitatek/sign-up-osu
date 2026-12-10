@@ -12,31 +12,99 @@ use Stripe\Exception\ApiErrorException;
 
 class OrderController extends Controller
 {
-    private const FINISHED_SHOWN = 50;
+    private const COMPLETED_SHOWN = 40;
 
-    private const IN_PROGRESS = [
+    private const CANCELLED_SHOWN = 20;
+
+    /** Two boards: the cozonaci are baked for a day, everything else is cooked now. */
+    private const TABS = ['site', 'cozonaci'];
+
+    /** Not baked yet: what the production list adds up. */
+    private const TO_BAKE = [OrderStatus::Placed, OrderStatus::Accepted, OrderStatus::Preparing];
+
+    private const OPEN = [
+        OrderStatus::Placed,
         OrderStatus::Accepted,
         OrderStatus::Preparing,
         OrderStatus::Ready,
         OrderStatus::OutForDelivery,
     ];
 
-    public function index()
+    public function index(Request $request)
     {
-        $waiting = Order::where('status', OrderStatus::Placed)->orderBy('placed_at')->get();
-        $active = Order::whereIn('status', self::IN_PROGRESS)->orderBy('placed_at')->get();
-        $finished = Order::whereIn('status', [OrderStatus::Completed, OrderStatus::Cancelled])
-            ->latest('updated_at')
-            ->limit(self::FINISHED_SHOWN)
-            ->get();
+        $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'site';
+        $cozonac = $tab === 'cozonaci';
 
-        $present = fn ($orders) => $orders->map(fn (Order $order) => $this->present($order))->values();
+        $board = fn () => Order::where('is_cozonac', $cozonac);
+
+        $open = $board()->whereIn('status', self::OPEN)
+            ->when($cozonac, fn ($query) => $query->orderBy('scheduled_date'))
+            ->orderBy('placed_at')
+            ->get();
+        $completed = $board()->where('status', OrderStatus::Completed)
+            ->latest('completed_at')->limit(self::COMPLETED_SHOWN)->get();
+        $cancelled = $board()->where('status', OrderStatus::Cancelled)
+            ->latest('cancelled_at')->limit(self::CANCELLED_SHOWN)->get();
 
         return Inertia::render('Dashboard/Orders', [
-            'waiting' => $present($waiting),
-            'active' => $present($active),
-            'finished' => $present($finished),
+            'tab' => $tab,
+            'orders' => $open->concat($completed)->concat($cancelled)
+                ->map(fn (Order $order) => $this->present($order))
+                ->values(),
+            'counts' => $this->counts(),
+            'production' => $cozonac ? $this->production($open) : [],
         ]);
+    }
+
+    /** Per board: orders still waiting to be accepted, and orders open in all. */
+    private function counts(): array
+    {
+        $rows = Order::whereIn('status', self::OPEN)
+            ->selectRaw('is_cozonac, status, count(*) as total')
+            ->groupBy('is_cozonac', 'status')
+            ->toBase()
+            ->get();
+
+        $count = fn (bool $cozonac, bool $waitingOnly) => (int) $rows
+            ->filter(fn ($row) => (bool) $row->is_cozonac === $cozonac)
+            ->filter(fn ($row) => ! $waitingOnly || $row->status === OrderStatus::Placed->value)
+            ->sum('total');
+
+        return [
+            'site' => ['waiting' => $count(false, true), 'open' => $count(false, false)],
+            'cozonaci' => ['waiting' => $count(true, true), 'open' => $count(true, false)],
+        ];
+    }
+
+    /**
+     * How many of each cozonac are still to be baked, by the day they are
+     * picked up or delivered: the list the bakers work from.
+     */
+    private function production($open): array
+    {
+        return $open
+            ->filter(fn (Order $order) => in_array($order->status, self::TO_BAKE, true))
+            ->groupBy(fn (Order $order) => $order->scheduled_date ?: '')
+            ->sortKeys()
+            ->map(function ($orders, $date) {
+                $items = [];
+                foreach ($orders as $order) {
+                    foreach ($order->items as $item) {
+                        $option = trim((string) ($item['option'] ?? ''));
+                        $name = $option !== '' && $option !== '-' ? "{$item['name']} ({$option})" : $item['name'];
+                        $items[$name] = ($items[$name] ?? 0) + (int) $item['quantity'];
+                    }
+                }
+                ksort($items);
+
+                return [
+                    'date' => $date ?: null,
+                    'orders' => $orders->count(),
+                    'items' => collect($items)->map(fn ($quantity, $name) => compact('name', 'quantity'))->values(),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     /**
@@ -55,6 +123,27 @@ class OrderController extends Controller
             }
 
             Order::whereKey($order->id)->where('status', $from)->update($changes);
+        }
+
+        return back();
+    }
+
+    /**
+     * Any column of the board, forward or back, by drag and drop or the
+     * card's menu. Like advance, it moves only from the status the person saw.
+     */
+    public function move(Request $request, Order $order)
+    {
+        $data = $request->validate([
+            'from' => ['required', 'string'],
+            'to' => ['required', 'string'],
+        ]);
+
+        $from = OrderStatus::tryFrom($data['from']);
+        $to = OrderStatus::tryFrom($data['to']);
+
+        if ($from && $to && ! $order->moveTo($from, $to, $request->user())) {
+            return back()->with('error', "Comanda {$order->number} nu a fost mutată: între timp i s-a schimbat statusul.");
         }
 
         return back();
@@ -85,7 +174,9 @@ class OrderController extends Controller
             'number' => $order->number,
             'status' => $order->status->value,
             'status_label' => $order->statusLabel(),
+            'is_cozonac' => $order->is_cozonac,
             'next_action' => $order->nextActionLabel(),
+            'allowed_moves' => $order->allowedMoves(),
             'can_cancel' => $order->isCancellable(),
             'payment_method' => $order->payment_method,
             'payment_label' => $order->paymentLabel(),
@@ -95,7 +186,10 @@ class OrderController extends Controller
             'address' => $order->addressLine(),
             'notes' => $order->notes,
             'schedule' => $order->scheduleLabel(),
+            'scheduled_date' => $order->scheduled_date,
             'items' => $order->items,
+            'discount_percent' => $order->discount_percent,
+            'transport_fee' => $order->transport_fee,
             'total' => $order->total,
             'placed_at' => $order->placed_at?->toIso8601String(),
             'finished_at' => ($order->completed_at ?? $order->cancelled_at)?->toIso8601String(),

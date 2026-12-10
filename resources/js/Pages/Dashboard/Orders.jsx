@@ -1,6 +1,7 @@
+import Modal from "@/Components/Modal";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
-import { Head, router, usePage } from "@inertiajs/react";
-import { useEffect, useState } from "react";
+import { Head, Link, router, usePage } from "@inertiajs/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 const REFRESH_MS = 30000;
 
@@ -16,211 +17,458 @@ const time = (iso) =>
           })
         : "";
 
-const STATUS_STYLES = {
-    placed: "bg-red-100 text-red-800",
-    accepted: "bg-amber-100 text-amber-800",
-    preparing: "bg-amber-100 text-amber-800",
-    ready: "bg-sky-100 text-sky-800",
-    out_for_delivery: "bg-sky-100 text-sky-800",
-    completed: "bg-emerald-100 text-emerald-800",
-    cancelled: "bg-gray-200 text-gray-700",
-};
+// "2026-12-22" → „marți, 22 dec.”
+const day = (date) =>
+    date
+        ? new Date(`${date}T00:00:00`).toLocaleDateString("ro-RO", {
+              weekday: "long",
+              day: "numeric",
+              month: "short",
+          })
+        : "Fără zi aleasă";
 
-function OrderCard({ order }) {
-    const [busy, setBusy] = useState(false);
-    const [cancelOpen, setCancelOpen] = useState(false);
-    const [reason, setReason] = useState("");
-    const [reasonError, setReasonError] = useState("");
+const COLUMNS = [
+    { status: "placed", title: "De acceptat", tone: "border-red-300 bg-red-50" },
+    { status: "accepted", title: "Acceptate", tone: "border-amber-200 bg-amber-50" },
+    { status: "preparing", title: "În preparare", tone: "border-amber-200 bg-amber-50" },
+    { status: "ready", title: "Gata", tone: "border-sky-200 bg-sky-50" },
+    { status: "out_for_delivery", title: "În livrare", tone: "border-sky-200 bg-sky-50" },
+    { status: "completed", title: "Finalizate", tone: "border-emerald-200 bg-emerald-50" },
+    { status: "cancelled", title: "Anulate", tone: "border-gray-200 bg-gray-100" },
+];
 
-    // Cât timp e „Plasată”, anularea înseamnă refuzul comenzii.
-    const declining = order.status === "placed";
+const TITLES = Object.fromEntries(COLUMNS.map((c) => [c.status, c.title]));
 
-    const post = (name, data) =>
-        router.post(route(name, order.id), data, {
-            preserveScroll: true,
-            onBefore: () => setBusy(true),
-            onFinish: () => setBusy(false),
-            onError: (errors) => setReasonError(errors.reason || ""),
-        });
+const FINISHED = ["completed", "cancelled"];
 
-    const confirmCancel = () => {
-        if (!reason.trim()) {
-            setReasonError("Scrie motivul, clientul îl primește pe email.");
-            return;
-        }
-        setReasonError("");
-        post("dashboard.orders.cancel", { reason: reason.trim() });
-    };
+const canDrop = (order, status) =>
+    status === "cancelled"
+        ? order.can_cancel
+        : order.allowed_moves.includes(status);
+
+function Tabs({ tab, counts }) {
+    const tabs = [
+        { key: "site", label: "Comenzi site" },
+        { key: "cozonaci", label: "Cozonaci" },
+    ];
 
     return (
-        <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold">{order.number}</span>
-                <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        STATUS_STYLES[order.status] || "bg-gray-100"
-                    }`}
-                >
-                    {order.status_label}
-                </span>
-            </div>
+        <div className="flex gap-2 border-b border-gray-200">
+            {tabs.map(({ key, label }) => {
+                const active = key === tab;
+                const { waiting, open } = counts[key];
+                return (
+                    <Link
+                        key={key}
+                        href={route("dashboard.orders", { tab: key })}
+                        preserveScroll
+                        className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 font-semibold ${
+                            active
+                                ? "border-emerald-800 text-emerald-900"
+                                : "border-transparent text-gray-500 hover:text-gray-800"
+                        }`}
+                    >
+                        {label}
+                        {waiting > 0 && (
+                            <span
+                                className="rounded-full bg-red-600 px-2 text-xs text-white"
+                                title="De acceptat"
+                            >
+                                {waiting}
+                            </span>
+                        )}
+                        <span
+                            className="rounded-full bg-gray-200 px-2 text-xs text-gray-700"
+                            title="Comenzi deschise"
+                        >
+                            {open}
+                        </span>
+                    </Link>
+                );
+            })}
+        </div>
+    );
+}
+
+function Production({ production }) {
+    if (production.length === 0) {
+        return null;
+    }
+
+    return (
+        <section className="rounded-lg border border-amber-200 bg-white p-4 shadow-sm">
+            <h3 className="font-bold">De copt</h3>
             <p className="text-sm text-gray-500">
-                Plasată la {time(order.placed_at)}
+                Comenzile încă nemarcate „Gata”, pe ziua în care pleacă sau
+                sunt ridicate.
             </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {production.map((group) => (
+                    <div
+                        key={group.date ?? "none"}
+                        className="rounded border border-gray-200 p-3"
+                    >
+                        <p className="font-semibold capitalize">
+                            {day(group.date)}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                            {group.orders}{" "}
+                            {group.orders === 1 ? "comandă" : "comenzi"}
+                        </p>
+                        <ul className="mt-2 text-sm">
+                            {group.items.map((item) => (
+                                <li
+                                    key={item.name}
+                                    className="flex justify-between gap-2"
+                                >
+                                    <span>{item.name}</span>
+                                    <span className="font-bold">
+                                        {item.quantity}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ))}
+            </div>
+        </section>
+    );
+}
 
-            <p className="mt-1 text-sm text-gray-700">
-                {order.payment_label} ·{" "}
-                <span className="font-semibold">{lei(order.total)}</span>
-            </p>
+function OrderCard({ order, busy, onMove, onAdvance, onCancel, onDragStart, onDragEnd }) {
+    const finished = FINISHED.includes(order.status);
+    const [open, setOpen] = useState(!finished);
 
-            <ul className="mt-3 text-sm">
+    useEffect(() => setOpen(!finished), [finished]);
+
+    const moveTo = (event) => {
+        const to = event.target.value;
+        event.target.value = "";
+        if (to === "cancelled") {
+            onCancel(order);
+        } else if (to) {
+            onMove(order, to);
+        }
+    };
+
+    const menu = order.allowed_moves.length > 0 || order.can_cancel;
+
+    return (
+        <div
+            draggable={menu && !busy}
+            onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", String(order.id));
+                onDragStart(order);
+            }}
+            onDragEnd={onDragEnd}
+            className={`rounded-lg border border-gray-200 bg-white p-3 shadow-sm ${
+                menu ? "cursor-grab active:cursor-grabbing" : ""
+            } ${busy ? "opacity-60" : ""}`}
+        >
+            <button
+                type="button"
+                onClick={() => setOpen(!open)}
+                className="flex w-full items-start justify-between gap-2 text-left"
+            >
+                <span>
+                    <span className="block font-bold">{order.number}</span>
+                    <span className="block text-xs text-gray-500">
+                        Plasată la {time(order.placed_at)}
+                    </span>
+                </span>
+                <span className="text-right text-sm font-semibold">
+                    {lei(order.total)}
+                </span>
+            </button>
+
+            {order.is_cozonac && (
+                <p className="mt-2 rounded bg-amber-100 px-2 py-1 text-sm font-semibold capitalize text-amber-900">
+                    {order.delivery_type === "ridicare" ? "Ridicare" : "Livrare"}
+                    {" · "}
+                    {day(order.scheduled_date)}
+                </p>
+            )}
+
+            <ul className="mt-2 space-y-1 text-sm">
                 {order.items.map((item, index) => (
                     <li key={index}>
-                        {item.quantity} × {item.name}
-                        {item.option && item.option !== "-"
-                            ? ` (${item.option})`
-                            : ""}
+                        <div className="flex justify-between gap-2">
+                            <span>
+                                <span className="font-semibold">
+                                    {item.quantity} ×
+                                </span>{" "}
+                                {item.name}
+                                {item.option && item.option !== "-"
+                                    ? ` (${item.option})`
+                                    : ""}
+                            </span>
+                            {item.unit_amount != null && (
+                                <span className="shrink-0 font-semibold">
+                                    {lei(item.unit_amount * item.quantity)}
+                                </span>
+                            )}
+                        </div>
+                        {item.unit_amount != null && item.quantity > 1 && (
+                            <p className="text-right text-xs text-gray-500">
+                                {lei(item.unit_amount)} / buc.
+                            </p>
+                        )}
                     </li>
                 ))}
+                {order.discount_percent > 0 && (
+                    <li className="flex justify-between gap-2 text-gray-600">
+                        <span>Reducere</span>
+                        <span>−{order.discount_percent}%</span>
+                    </li>
+                )}
+                {order.transport_fee > 0 && (
+                    <li className="flex justify-between gap-2 text-gray-600">
+                        <span>Transport</span>
+                        <span>{lei(order.transport_fee)}</span>
+                    </li>
+                )}
             </ul>
 
-            <div className="mt-3 text-sm text-gray-700">
-                <p>
-                    {order.contact_name} ·{" "}
-                    <a
-                        href={`tel:${order.contact_phone}`}
-                        className="text-emerald-800 underline"
-                    >
-                        {order.contact_phone}
-                    </a>
-                </p>
-                <p>
-                    {order.delivery_type === "ridicare"
-                        ? "Ridicare personală"
-                        : `Livrare: ${order.address}`}
-                </p>
-                <p>Când: {order.schedule}</p>
-                {order.notes && <p>Observații: {order.notes}</p>}
-            </div>
-
-            {order.status === "cancelled" && (
-                <div className="mt-3 rounded bg-gray-50 p-2 text-sm text-gray-700">
-                    <p>Motiv: {order.cancellation_reason}</p>
-                    {order.refunded && <p>Plata a fost returnată pe card.</p>}
+            {open && (
+                <div className="mt-2 space-y-0.5 border-t border-gray-100 pt-2 text-sm text-gray-700">
+                    <p>
+                        {order.contact_name} ·{" "}
+                        <a
+                            href={`tel:${order.contact_phone}`}
+                            className="text-emerald-800 underline"
+                        >
+                            {order.contact_phone}
+                        </a>
+                    </p>
+                    <p>
+                        {order.delivery_type === "ridicare"
+                            ? "Ridicare personală"
+                            : `Livrare: ${order.address}`}
+                    </p>
+                    {!order.is_cozonac && <p>Când: {order.schedule}</p>}
+                    <p>{order.payment_label}</p>
+                    {order.notes && (
+                        <p className="rounded bg-yellow-50 px-1">
+                            Observații: {order.notes}
+                        </p>
+                    )}
+                    {order.status === "cancelled" && (
+                        <>
+                            <p>Motiv: {order.cancellation_reason}</p>
+                            {order.refunded && (
+                                <p>Plata a fost returnată pe card.</p>
+                            )}
+                        </>
+                    )}
+                    {order.finished_at && (
+                        <p className="text-gray-500">
+                            {order.status_label} la {time(order.finished_at)}
+                        </p>
+                    )}
                 </div>
             )}
 
-            {order.finished_at && (
-                <p className="mt-3 text-sm text-gray-500">
-                    {order.status_label} la {time(order.finished_at)}
-                </p>
-            )}
-
-            {order.next_action && !cancelOpen && (
+            {order.next_action && (
                 <button
-                    onClick={() =>
-                        post("dashboard.orders.advance", {
-                            from: order.status,
-                        })
-                    }
+                    type="button"
+                    onClick={() => onAdvance(order)}
                     disabled={busy}
-                    className="mt-4 w-full rounded bg-emerald-800 py-3 font-bold text-white hover:bg-red-500 disabled:opacity-50"
+                    className="mt-3 w-full rounded bg-emerald-800 py-2 font-bold text-white hover:bg-emerald-900 disabled:opacity-50"
                 >
                     {busy ? "Se salvează..." : order.next_action}
                 </button>
             )}
 
-            {order.can_cancel &&
-                (cancelOpen ? (
-                    <div className="mt-4 rounded border border-red-200 bg-red-50 p-3">
-                        <label className="block text-sm font-semibold text-gray-800">
-                            {declining
-                                ? "Motivul refuzului"
-                                : "Motivul anulării"}
-                        </label>
-                        <textarea
-                            value={reason}
-                            onChange={(e) => setReason(e.target.value)}
-                            maxLength={500}
-                            rows={2}
-                            disabled={busy}
-                            className="mt-1 w-full rounded border-gray-300 text-sm"
-                        />
-                        <p className="mt-1 text-xs text-gray-600">
-                            Clientul primește motivul pe email.
-                            {order.payment_method === "card" &&
-                                " Plata cu cardul i se returnează automat."}
-                        </p>
-                        {reasonError && (
-                            <p className="mt-1 text-sm text-red-600">
-                                {reasonError}
-                            </p>
-                        )}
-                        <div className="mt-3 flex gap-2">
-                            <button
-                                onClick={confirmCancel}
-                                disabled={busy}
-                                className="flex-1 rounded bg-red-600 py-2 font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                            >
-                                {declining
-                                    ? "Confirmă refuzul"
-                                    : "Confirmă anularea"}
-                            </button>
-                            <button
-                                onClick={() => {
-                                    setCancelOpen(false);
-                                    setReasonError("");
-                                }}
-                                disabled={busy}
-                                className="flex-1 rounded border border-gray-300 bg-white py-2 font-semibold text-gray-700"
-                            >
-                                Renunță
-                            </button>
-                        </div>
-                    </div>
-                ) : (
-                    <button
-                        onClick={() => setCancelOpen(true)}
-                        disabled={busy}
-                        className="mt-2 w-full rounded border border-red-300 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                    >
-                        {declining ? "Refuză comanda" : "Anulează comanda"}
-                    </button>
-                ))}
+            {menu && (
+                <select
+                    defaultValue=""
+                    onChange={moveTo}
+                    disabled={busy}
+                    aria-label={`Schimbă statusul comenzii ${order.number}`}
+                    className="mt-2 w-full rounded border-gray-300 py-1.5 text-sm text-gray-700"
+                >
+                    <option value="" disabled>
+                        Mută în…
+                    </option>
+                    {order.allowed_moves.map((status) => (
+                        <option key={status} value={status}>
+                            {TITLES[status]}
+                        </option>
+                    ))}
+                    {order.can_cancel && (
+                        <option value="cancelled">
+                            {order.status === "placed"
+                                ? "Refuză comanda…"
+                                : "Anulează comanda…"}
+                        </option>
+                    )}
+                </select>
+            )}
         </div>
     );
 }
 
-function Section({ title, orders, empty }) {
+function CancelModal({ order, onClose }) {
+    const [reason, setReason] = useState("");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        setReason("");
+        setError("");
+    }, [order?.id]);
+
+    const declining = order?.status === "placed";
+
+    const confirm = () => {
+        if (!reason.trim()) {
+            setError("Scrie motivul, clientul îl primește pe email.");
+            return;
+        }
+        router.post(
+            route("dashboard.orders.cancel", order.id),
+            { reason: reason.trim() },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onBefore: () => setBusy(true),
+                onFinish: () => setBusy(false),
+                onSuccess: onClose,
+                onError: (errors) => setError(errors.reason || ""),
+            },
+        );
+    };
+
     return (
-        <section>
-            <h3 className="mb-3 text-lg font-bold">
-                {title} ({orders.length})
-            </h3>
-            {orders.length > 0 ? (
-                <div className="space-y-4">
-                    {orders.map((order) => (
-                        <OrderCard key={order.id} order={order} />
-                    ))}
+        <Modal show={order !== null} onClose={busy ? () => {} : onClose} maxWidth="md">
+            {order && (
+                <div className="p-5">
+                    <h3 className="text-lg font-bold">
+                        {declining ? "Refuzi" : "Anulezi"} comanda{" "}
+                        {order.number}?
+                    </h3>
+                    <label className="mt-3 block text-sm font-semibold text-gray-800">
+                        {declining ? "Motivul refuzului" : "Motivul anulării"}
+                    </label>
+                    <textarea
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        maxLength={500}
+                        rows={3}
+                        disabled={busy}
+                        autoFocus
+                        className="mt-1 w-full rounded border-gray-300 text-sm"
+                    />
+                    <p className="mt-1 text-xs text-gray-600">
+                        Clientul primește motivul pe email.
+                        {order.payment_method === "card" &&
+                            " Plata cu cardul i se returnează automat."}
+                    </p>
+                    {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
+                    <div className="mt-4 flex gap-2">
+                        <button
+                            type="button"
+                            onClick={confirm}
+                            disabled={busy}
+                            className="flex-1 rounded bg-red-600 py-2 font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                            {declining ? "Confirmă refuzul" : "Confirmă anularea"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            disabled={busy}
+                            className="flex-1 rounded border border-gray-300 bg-white py-2 font-semibold text-gray-700"
+                        >
+                            Renunță
+                        </button>
+                    </div>
                 </div>
-            ) : (
-                <p className="text-gray-500">{empty}</p>
             )}
-        </section>
+        </Modal>
     );
 }
 
-export default function Orders({ waiting, active, finished }) {
+export default function Orders({ tab, orders, counts, production }) {
     const { flash } = usePage().props;
+    const cozonaci = tab === "cozonaci";
+
+    const [dragged, setDragged] = useState(null);
+    const [over, setOver] = useState(null);
+    const [cancelling, setCancelling] = useState(null);
+    // id → status: the card shows in its new column while the server saves it
+    const [pending, setPending] = useState({});
+    const [dayFilter, setDayFilter] = useState("");
+
+    const quiet = useRef(false);
+    quiet.current = dragged !== null || cancelling !== null || Object.keys(pending).length > 0;
 
     // Pagina rămâne deschisă în locație, deci comenzile noi apar singure.
     useEffect(() => {
         const timer = setInterval(() => {
-            router.reload({ only: ["waiting", "active", "finished"] });
+            if (!quiet.current) {
+                router.reload({ only: ["orders", "counts", "production"] });
+            }
         }, REFRESH_MS);
 
         return () => clearInterval(timer);
     }, []);
+
+    useEffect(() => setDayFilter(""), [tab]);
+
+    const send = (order, name, data) =>
+        router.post(route(name, order.id), data, {
+            preserveScroll: true,
+            preserveState: true,
+            onBefore: () =>
+                setPending((p) => ({ ...p, [order.id]: data.to ?? order.status })),
+            onFinish: () =>
+                setPending((p) => {
+                    const { [order.id]: _, ...rest } = p;
+                    return rest;
+                }),
+        });
+
+    const move = (order, to) =>
+        send(order, "dashboard.orders.move", { from: order.status, to });
+
+    const advance = (order) =>
+        send(order, "dashboard.orders.advance", { from: order.status });
+
+    const days = useMemo(
+        () =>
+            [...new Set(
+                orders
+                    .filter((o) => !FINISHED.includes(o.status))
+                    .map((o) => o.scheduled_date || ""),
+            )].sort(),
+        [orders],
+    );
+
+    const shown = orders.filter(
+        (o) => !cozonaci || !dayFilter || (o.scheduled_date || "") === dayFilter,
+    );
+
+    const byColumn = Object.fromEntries(COLUMNS.map((c) => [c.status, []]));
+    shown.forEach((order) => {
+        const status = pending[order.id] ?? order.status;
+        byColumn[status]?.push(order);
+    });
+
+    const drop = (status) => {
+        const order = dragged;
+        setDragged(null);
+        setOver(null);
+        if (!order || !canDrop(order, status)) {
+            return;
+        }
+        if (status === "cancelled") {
+            setCancelling(order);
+        } else {
+            move(order, status);
+        }
+    };
 
     return (
         <AuthenticatedLayout
@@ -230,34 +478,101 @@ export default function Orders({ waiting, active, finished }) {
                 </h2>
             }
         >
-            <Head title="Comenzi" />
+            <Head title={cozonaci ? "Comenzi cozonaci" : "Comenzi"} />
 
-            <div className="py-8">
-                <div className="mx-auto max-w-3xl space-y-8 px-4 sm:px-6 lg:px-8">
-                    {flash?.error && (
-                        <div className="rounded border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
-                            {flash.error}
-                        </div>
-                    )}
+            <div className="space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+                <Tabs tab={tab} counts={counts} />
 
-                    <Section
-                        title="De acceptat"
-                        orders={waiting}
-                        empty="Nicio comandă în așteptare."
-                    />
-                    <Section
-                        title="În lucru"
-                        orders={active}
-                        empty="Nicio comandă în lucru."
-                    />
-                    {finished.length > 0 && (
-                        <Section
-                            title="Finalizate și anulate recent"
-                            orders={finished}
-                        />
-                    )}
+                {flash?.error && (
+                    <div className="rounded border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
+                        {flash.error}
+                    </div>
+                )}
+
+                {cozonaci && <Production production={production} />}
+
+                {cozonaci && days.length > 1 && (
+                    <div className="flex flex-wrap gap-2">
+                        {["", ...days].map((d) => (
+                            <button
+                                key={d || "all"}
+                                type="button"
+                                onClick={() => setDayFilter(d)}
+                                className={`rounded-full border px-3 py-1 text-sm font-semibold capitalize ${
+                                    dayFilter === d
+                                        ? "border-emerald-800 bg-emerald-800 text-white"
+                                        : "border-gray-300 bg-white text-gray-700"
+                                }`}
+                            >
+                                {d ? day(d) : "Toate zilele"}
+                            </button>
+                        ))}
+                    </div>
+                )}
+
+                <p className="text-sm text-gray-500">
+                    Trage o comandă în altă coloană sau alege din „Mută în…”.
+                </p>
+
+                <div className="flex snap-x gap-3 overflow-x-auto pb-4">
+                    {COLUMNS.map((column) => {
+                        const list = byColumn[column.status];
+                        const allowed = dragged && canDrop(dragged, column.status);
+                        return (
+                            <section
+                                key={column.status}
+                                onDragOver={(event) => {
+                                    if (allowed) {
+                                        event.preventDefault();
+                                        setOver(column.status);
+                                    }
+                                }}
+                                onDragLeave={() =>
+                                    setOver((o) => (o === column.status ? null : o))
+                                }
+                                onDrop={(event) => {
+                                    event.preventDefault();
+                                    drop(column.status);
+                                }}
+                                className={`flex w-72 shrink-0 snap-start flex-col rounded-lg border p-2 transition ${column.tone} ${
+                                    dragged && !allowed ? "opacity-40" : ""
+                                } ${over === column.status ? "ring-2 ring-emerald-700" : ""}`}
+                            >
+                                <h3 className="mb-2 flex items-center justify-between px-1 font-bold">
+                                    {column.title}
+                                    <span className="rounded-full bg-white px-2 text-sm text-gray-700">
+                                        {list.length}
+                                    </span>
+                                </h3>
+                                <div className="flex min-h-24 flex-col gap-2">
+                                    {list.map((order) => (
+                                        <OrderCard
+                                            key={order.id}
+                                            order={order}
+                                            busy={order.id in pending}
+                                            onMove={move}
+                                            onAdvance={advance}
+                                            onCancel={setCancelling}
+                                            onDragStart={setDragged}
+                                            onDragEnd={() => {
+                                                setDragged(null);
+                                                setOver(null);
+                                            }}
+                                        />
+                                    ))}
+                                    {list.length === 0 && (
+                                        <p className="px-1 text-sm text-gray-400">
+                                            Nicio comandă.
+                                        </p>
+                                    )}
+                                </div>
+                            </section>
+                        );
+                    })}
                 </div>
             </div>
+
+            <CancelModal order={cancelling} onClose={() => setCancelling(null)} />
         </AuthenticatedLayout>
     );
 }
