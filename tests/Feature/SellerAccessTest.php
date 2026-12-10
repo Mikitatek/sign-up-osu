@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -141,5 +142,21 @@ class SellerAccessTest extends TestCase
 
         $this->assertFalse($seller->fresh()->is_seller);
         $this->actingAs($seller->fresh())->get(route('dashboard.orders'))->assertForbidden();
+    }
+
+    public function test_a_shared_seller_account_can_get_a_password_to_hand_out(): void
+    {
+        Notification::fake();
+
+        Artisan::call('users:seller', ['email' => 'bucatarie@osu.test', 'name' => 'Bucătărie', '--password' => true]);
+        $this->assertSame(1, preg_match('/parolă: (\S+)/u', Artisan::output(), $match));
+
+        $user = User::where('email', 'bucatarie@osu.test')->sole();
+        $this->assertTrue($user->is_seller);
+        $this->assertNotNull($user->email_verified_at);
+        Notification::assertNothingSent();
+
+        $this->post('/login', ['email' => 'bucatarie@osu.test', 'password' => $match[1]])
+            ->assertRedirect(route('dashboard.orders', absolute: false));
     }
 }

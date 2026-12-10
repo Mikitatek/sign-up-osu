@@ -9,14 +9,16 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 /**
- * Sellers see only the orders page. Nobody types their password: the new
- * account gets an email with a link to set it.
+ * Sellers see only the orders page. By default nobody types their password:
+ * the account gets an email with a link to set it. With --password it gets a
+ * generated one instead, shown once here, for an account the kitchen shares.
  */
 class ManageSeller extends Command
 {
     protected $signature = 'users:seller
         {email : The seller\'s email address}
         {name? : Their name, needed only for a new account}
+        {--password : Set a generated password and show it here instead of emailing a link}
         {--remove : Take the seller access away instead}';
 
     protected $description = 'Give an account seller access (orders only) and email it a link to set its password';
@@ -59,6 +61,18 @@ class ManageSeller extends Command
             ]);
         }
 
+        if ($this->option('password')) {
+            $password = self::readablePassword();
+            $user->forceFill(['is_seller' => true, 'password' => $password])->save();
+
+            $this->info("{$email} e vânzător. Se loghează pe ".route('login').' cu:');
+            $this->line("  email:  {$email}");
+            $this->line("  parolă: {$password}");
+            $this->warn('Parola apare doar acum. Rulează din nou comanda cu --password pentru una nouă.');
+
+            return self::SUCCESS;
+        }
+
         $user->forceFill(['is_seller' => true])->save();
 
         $status = Password::sendResetLink(['email' => $email]);
@@ -71,6 +85,22 @@ class ManageSeller extends Command
         $this->info("{$email} e vânzător. A primit pe email un link pentru setarea parolei (valabil 60 de minute).");
 
         return self::SUCCESS;
+    }
+
+    /** Easy to read out and type on a phone: no look-alike letters, no symbols. */
+    private static function readablePassword(): string
+    {
+        $alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $groups = [];
+        for ($group = 0; $group < 3; $group++) {
+            $chars = '';
+            for ($i = 0; $i < 4; $i++) {
+                $chars .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $groups[] = $chars;
+        }
+
+        return implode('-', $groups);
     }
 
     private function remove(?User $user, string $email): int
