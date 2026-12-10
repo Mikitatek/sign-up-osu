@@ -222,6 +222,12 @@ function OrderCard({ order, busy, onMove, onAdvance, onCancel, onDragStart, onDr
                         <span>−{order.discount_percent}%</span>
                     </li>
                 )}
+                {order.tip > 0 && (
+                    <li className="flex justify-between gap-2 text-emerald-800">
+                        <span>Bacșiș</span>
+                        <span className="font-semibold">{lei(order.tip)}</span>
+                    </li>
+                )}
                 {order.transport_fee > 0 && (
                     <li className="flex justify-between gap-2 text-gray-600">
                         <span>Transport</span>

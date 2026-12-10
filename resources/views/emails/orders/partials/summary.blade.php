@@ -22,6 +22,9 @@
     @if ($order->delivery_type === 'livrare')
         <strong>Transport:</strong> {{ $order->transport_fee > 0 ? $ron($order->transport_fee) : 'gratuit' }}<br>
     @endif
+    @if ($order->tip > 0)
+        <strong>Bacșiș:</strong> {{ $ron($order->tip) }}<br>
+    @endif
     <strong>Total:</strong> {{ $ron($order->total) }}
 </p>
 

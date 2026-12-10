@@ -111,6 +111,74 @@ function Segmented({ value, onChange, options }) {
     );
 }
 
+const TIP_PRESETS = [0, 500, 1000, 1500]; // bani
+const MAX_TIP = 20000; // keep in step with CheckoutController::MAX_TIP
+
+/** Fixed amounts, or one the customer types in lei. The value is in bani. */
+function TipPicker({ value, onChange }) {
+    const [custom, setCustom] = useState(
+        () => value > 0 && !TIP_PRESETS.includes(value),
+    );
+    const chip = (active) =>
+        `rounded-xl px-3 py-2.5 text-sm font-bold ring-1 transition ${
+            active
+                ? "bg-[#194039] text-white ring-[#194039] shadow-md"
+                : "bg-white text-gray-800 ring-gray-200 hover:ring-gray-300"
+        }`;
+
+    return (
+        <div>
+            <div className="grid grid-cols-5 gap-2">
+                {TIP_PRESETS.map((amount) => (
+                    <button
+                        key={amount}
+                        type="button"
+                        onClick={() => {
+                            setCustom(false);
+                            onChange(amount);
+                        }}
+                        className={chip(!custom && value === amount)}
+                    >
+                        {amount === 0 ? "Fără" : `${amount / 100} lei`}
+                    </button>
+                ))}
+                <button
+                    type="button"
+                    onClick={() => {
+                        setCustom(true);
+                        onChange(0);
+                    }}
+                    className={chip(custom)}
+                >
+                    Altă sumă
+                </button>
+            </div>
+            {custom && (
+                <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
+                    <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        max={MAX_TIP / 100}
+                        step="1"
+                        autoFocus
+                        className={`${inputCls} w-32`}
+                        value={value ? value / 100 : ""}
+                        onChange={(e) => {
+                            const whole = Math.floor(Number(e.target.value) || 0);
+                            onChange(Math.min(MAX_TIP, Math.max(0, whole * 100)));
+                        }}
+                    />
+                    lei
+                </label>
+            )}
+            <p className="mt-2 text-xs text-gray-500">
+                Opțional. Ajunge întreg la echipa care îți pregătește comanda.
+            </p>
+        </div>
+    );
+}
+
 function Row({ label, value, strong, accent }) {
     return (
         <div
@@ -189,6 +257,8 @@ export default function CartDrawer({
 
     const set = (patch) => setFormData((f) => ({ ...f, ...patch }));
     const isPickup = formData.deliveryType === "ridicare";
+    const tip = Math.max(0, Math.round(formData.tip || 0));
+    const grandTotal = total + tip;
     const itemCount = items.reduce((s, i) => s + i.qty, 0);
     const discounted = subtotal * ((100 - discount) / 100);
     const missingForFree =
@@ -224,7 +294,7 @@ export default function CartDrawer({
     // the button has to say plainly that the order means paying
     const submitLabel =
         formData.paymentMethod === "card"
-            ? `Plătește ${lei(total)}`
+            ? `Plătește ${lei(grandTotal)}`
             : "Comandă cu obligație de plată";
 
     const submit = () => {
@@ -807,6 +877,13 @@ export default function CartDrawer({
                         />
                     </Section>
 
+                    <Section title="Bacșiș">
+                        <TipPicker
+                            value={tip}
+                            onChange={(v) => set({ tip: v })}
+                        />
+                    </Section>
+
                     <Section title="Mențiuni">
                         <textarea
                             rows={2}
@@ -867,7 +944,10 @@ export default function CartDrawer({
                                         : "text-emerald-700 font-medium"
                                 }
                             />
-                            <Row label="Total" value={lei(total)} strong />
+                            {tip > 0 && (
+                                <Row label="Bacșiș" value={lei(tip)} />
+                            )}
+                            <Row label="Total" value={lei(grandTotal)} strong />
                         </div>
 
                         {step === "details" && (notice || error) && (

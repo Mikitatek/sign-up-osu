@@ -44,6 +44,7 @@ class Order extends Model
             'items' => 'array',
             'discount_percent' => 'float',
             'transport_fee' => 'integer',
+            'tip' => 'integer',
             'total' => 'integer',
             'placed_at' => 'datetime',
             'accepted_at' => 'datetime',

@@ -32,6 +32,9 @@ class CheckoutController extends Controller
 
     private const CATEGORY_EDITIE = 'Ediție limitată';
 
+    /** the largest tip the checkout takes (bani) */
+    public const MAX_TIP = 20000;
+
     /** Stripe's minimum is 30; the sweep in orders:confirm-payments relies on this bound. */
     public const SESSION_LIFETIME_MINUTES = 35;
 
@@ -69,6 +72,17 @@ class CheckoutController extends Controller
                         'currency' => 'ron',
                         'unit_amount' => $cart['transport_fee'],
                         'product_data' => ['name' => 'Taxa de transport'],
+                    ],
+                    'quantity' => 1,
+                ];
+            }
+
+            if ($cart['tip'] > 0) {
+                $lineItems[] = [
+                    'price_data' => [
+                        'currency' => 'ron',
+                        'unit_amount' => $this->tipBeforeDiscount($cart['tip'], $cart['discount_percent']),
+                        'product_data' => ['name' => 'Bacșiș pentru echipă'],
                     ],
                     'quantity' => 1,
                 ];
@@ -177,6 +191,7 @@ class CheckoutController extends Controller
             'orderData.notes' => ['nullable', 'string', 'max:2000'],
             'orderData.scheduledDate' => ['nullable', 'string', 'max:20'],
             'orderData.scheduledTime' => ['nullable', 'string', 'max:50'],
+            'orderData.tip' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_TIP],
         ]);
 
         // last, so a form mistake doesn't use up the single-use token
@@ -246,12 +261,16 @@ class CheckoutController extends Controller
         $freeTransport = $isPickup || $editieItems > 0 || $discountedSubtotal >= self::THRESHOLD_MAGAZIN;
         $transportFee = $freeTransport ? 0 : self::TRANSPORT_FEE;
 
+        // the tip is the customer's own figure: no discount, and no part in free delivery
+        $tip = (int) ($form['tip'] ?? 0);
+
         return [
             'items' => $items,
             'is_cozonac' => $editieItems > 0,
             'discount_percent' => $discount,
             'transport_fee' => $transportFee,
-            'total' => $discountedSubtotal + $transportFee,
+            'tip' => $tip,
+            'total' => $discountedSubtotal + $transportFee + $tip,
         ];
     }
 
@@ -277,8 +296,26 @@ class CheckoutController extends Controller
             'is_cozonac' => $cart['is_cozonac'],
             'discount_percent' => $cart['discount_percent'],
             'transport_fee' => $cart['transport_fee'],
+            'tip' => $cart['tip'],
             'total' => $cart['total'],
         ]);
+    }
+
+    /**
+     * Stripe takes a promo code off every line, the tip's too. So that the
+     * team gets the tip the customer chose, the tip line is raised by as much
+     * as the code will take off it. A code that takes everything leaves
+     * nothing to raise, so such a tip is refused for card payment.
+     */
+    private function tipBeforeDiscount(int $tip, float $discountPercent): int
+    {
+        if ($discountPercent >= 100) {
+            throw new HttpResponseException(response()->json([
+                'error' => 'Cu acest cod de reducere, bacșișul se poate lăsa doar cash sau cu cardul la livrare/ridicare.',
+            ], 422));
+        }
+
+        return (int) round($tip * 100 / (100 - $discountPercent));
     }
 
     private function productUnavailable()

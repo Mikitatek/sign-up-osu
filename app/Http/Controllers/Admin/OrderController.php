@@ -190,6 +190,7 @@ class OrderController extends Controller
             'items' => $order->items,
             'discount_percent' => $order->discount_percent,
             'transport_fee' => $order->transport_fee,
+            'tip' => $order->tip,
             'total' => $order->total,
             'placed_at' => $order->placed_at?->toIso8601String(),
             'finished_at' => ($order->completed_at ?? $order->cancelled_at)?->toIso8601String(),

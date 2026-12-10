@@ -140,6 +140,49 @@ class OnlineOrderTest extends TestCase
         $this->assertSame(2, $order->items[0]['quantity']);
     }
 
+    public function test_a_tip_is_added_to_the_total_without_discount_or_free_delivery(): void
+    {
+        $product = $this->product(['price' => 7500]);
+
+        $this->postJson('/place-cash-order', $this->payload($product, ['tip' => 1000]))->assertOk();
+
+        $order = Order::sole();
+        $this->assertSame(1000, $order->tip);
+        $this->assertSame(1800, $order->transport_fee); // 75 lei of food, even with the tip over 80
+        $this->assertSame(7500 + 1800 + 1000, $order->total);
+        (new RestaurantOrderPlacedMail($order))->assertSeeInHtml('Bacșiș');
+        (new CustomerOrderConfirmationMail($order))->assertSeeInHtml('10,00 RON');
+    }
+
+    public function test_a_tip_must_be_a_sensible_amount(): void
+    {
+        $product = $this->product();
+
+        foreach ([-100, 20001, 'zece'] as $tip) {
+            $this->postJson('/place-cash-order', $this->payload($product, ['tip' => $tip]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('orderData.tip');
+        }
+        $this->assertSame(0, Order::count());
+    }
+
+    public function test_a_card_tip_is_raised_by_what_the_promo_code_takes_off_it(): void
+    {
+        $product = $this->product();
+        $this->stripeResponse = fn (string $url) => str_contains($url, 'promotion_codes')
+            ? ['object' => 'list', 'data' => [['id' => 'promo_1', 'object' => 'promotion_code', 'coupon' => ['object' => 'coupon', 'percent_off' => 20]]]]
+            : ['id' => 'cs_test_tip', 'object' => 'checkout.session'];
+        $payload = $this->payload($product, ['tip' => 1000]);
+        $payload['promoCode'] = 'OSU20';
+
+        $this->postJson('/create-checkout-session', $payload)->assertOk();
+
+        $session = collect($this->stripeRequests)->first(fn ($r) => str_contains($r['url'], 'checkout/sessions'));
+        $tipLine = collect($session['params']['line_items'])->firstWhere('price_data.product_data.name', 'Bacșiș pentru echipă');
+        $this->assertSame(1250, (int) $tipLine['price_data']['unit_amount']); // 20% off 12,50 leaves 10 lei
+        $this->assertSame(1000, Order::sole()->tip);
+    }
+
     private function cozonac(): Product
     {
         return Product::firstOrCreate(['slug' => 'cozonac-nuca-ciocolata-2025'], [
@@ -538,6 +581,7 @@ class OnlineOrderTest extends TestCase
                 ->where('orders.0.allowed_moves', ['accepted', 'preparing', 'ready', 'completed'])
                 ->where('orders.0.transport_fee', 0)
                 ->where('orders.0.discount_percent', 0)
+                ->where('orders.0.tip', 0)
                 ->where('counts.site', ['waiting' => 1, 'open' => 1])
                 ->where('counts.cozonaci', ['waiting' => 0, 'open' => 0]));
     }
