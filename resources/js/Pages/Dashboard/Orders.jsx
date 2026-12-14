@@ -48,7 +48,7 @@ const canDrop = (order, status) =>
 
 function Tabs({ tab, counts }) {
     const tabs = [
-        { key: "site", label: "Comenzi site" },
+        { key: "site", label: "Osu" },
         { key: "cozonaci", label: "Cozonaci" },
     ];
 
@@ -406,6 +406,14 @@ export default function Orders({ tab, orders, counts, production }) {
     // id → status: the card shows in its new column while the server saves it
     const [pending, setPending] = useState({});
     const [dayFilter, setDayFilter] = useState("");
+    const columnRefs = useRef({});
+
+    const jumpTo = (status) =>
+        columnRefs.current[status]?.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+            inline: "start",
+        });
 
     const quiet = useRef(false);
     quiet.current = dragged !== null || cancelling !== null || Object.keys(pending).length > 0;
@@ -484,7 +492,7 @@ export default function Orders({ tab, orders, counts, production }) {
                 </h2>
             }
         >
-            <Head title={cozonaci ? "Comenzi cozonaci" : "Comenzi"} />
+            <Head title={cozonaci ? "Comenzi cozonaci" : "Comenzi Osu"} />
 
             <div className="space-y-5 px-4 py-6 sm:px-6 lg:px-8">
                 <Tabs tab={tab} counts={counts} />
@@ -516,7 +524,31 @@ export default function Orders({ tab, orders, counts, production }) {
                     </div>
                 )}
 
-                <p className="text-sm text-gray-500">
+                <div className="sticky top-0 z-10 -mx-4 flex gap-2 overflow-x-auto bg-gray-100/95 px-4 py-2 backdrop-blur sm:mx-0 sm:px-0">
+                    {COLUMNS.map((column) => {
+                        const count = byColumn[column.status].length;
+                        const urgent = column.status === "placed" && count > 0;
+                        return (
+                            <button
+                                key={column.status}
+                                type="button"
+                                onClick={() => jumpTo(column.status)}
+                                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold ${
+                                    urgent
+                                        ? "border-red-600 bg-red-600 text-white"
+                                        : count > 0
+                                          ? "border-gray-300 bg-white text-gray-800"
+                                          : "border-gray-200 bg-white text-gray-400"
+                                }`}
+                            >
+                                {column.title}
+                                <span className="font-bold">{count}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                <p className="hidden text-sm text-gray-500 sm:block">
                     Trage o comandă în altă coloană sau alege din „Mută în…”.
                 </p>
 
@@ -527,6 +559,7 @@ export default function Orders({ tab, orders, counts, production }) {
                         return (
                             <section
                                 key={column.status}
+                                ref={(el) => (columnRefs.current[column.status] = el)}
                                 onDragOver={(event) => {
                                     if (allowed) {
                                         event.preventDefault();
@@ -540,7 +573,7 @@ export default function Orders({ tab, orders, counts, production }) {
                                     event.preventDefault();
                                     drop(column.status);
                                 }}
-                                className={`flex w-72 shrink-0 snap-start flex-col rounded-lg border p-2 transition ${column.tone} ${
+                                className={`flex w-[85vw] max-w-sm shrink-0 snap-start scroll-ml-4 sm:w-72 flex-col rounded-lg border p-2 transition ${column.tone} ${
                                     dragged && !allowed ? "opacity-40" : ""
                                 } ${over === column.status ? "ring-2 ring-emerald-700" : ""}`}
                             >

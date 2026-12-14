@@ -23,19 +23,26 @@ use Illuminate\Support\Facades\Log;
  */
 class AlertUnconfirmedOrders extends Command
 {
-    private const LAST_ALERT_KEY = 'orders:unconfirmed-alert:last-call';
+    /**
+     * The two kinds of order are told apart from the first word, and each
+     * alert opens its own board. Each kind keeps its own window, so a
+     * waiting cozonac order never hides a waiting Osu one, or the other way.
+     */
+    private const KINDS = [
+        'osu' => ['cozonac' => false, 'name' => 'Osu', 'tab' => 'site', 'tag' => 'rotating_light'],
+        'cozonaci' => ['cozonac' => true, 'name' => 'Cozonaci', 'tab' => 'cozonaci', 'tag' => 'christmas_tree'],
+    ];
 
     /** What the phone's automation matches on; it must stay identical to Dante's. */
     public const TITLE = 'Comandă neacceptată';
 
     protected $signature = 'orders:alert-unconfirmed';
 
-    protected $description = 'Send an urgent ntfy alert, which a phone turns into a call, while placed orders stay unaccepted.';
+    protected $description = 'Send an urgent ntfy alert, which a phone turns into a call, while placed orders stay unaccepted: one for Osu orders, one for cozonaci.';
 
     public function handle(): int
     {
-        $topic = (string) config('services.ntfy.topic');
-        if ($topic === '') {
+        if ((string) config('services.ntfy.topic') === '') {
             return self::SUCCESS;
         }
 
@@ -45,15 +52,26 @@ class AlertUnconfirmedOrders extends Command
             ->where('status', OrderStatus::Placed)
             ->where('placed_at', '<=', $placedBefore)
             ->orderBy('placed_at')
-            ->pluck('number');
+            ->get(['number', 'is_cozonac']);
 
-        if ($waiting->isEmpty()) {
-            return self::SUCCESS;
+        $result = self::SUCCESS;
+        foreach (self::KINDS as $key => $kind) {
+            $numbers = $waiting->where('is_cozonac', $kind['cozonac'])->pluck('number')->all();
+            if ($numbers !== [] && $this->notifyKind($key, $kind, $numbers) === self::FAILURE) {
+                $result = self::FAILURE;
+            }
         }
 
+        return $result;
+    }
+
+    /** @param  list<string>  $numbers */
+    private function notifyKind(string $key, array $kind, array $numbers): int
+    {
         // One alert per window however many orders wait: each one is a call.
+        $cacheKey = self::lastAlertKey($key);
         $repeatSeconds = 60 * (int) config('ordering.unconfirmed_alert.repeat_minutes', 5);
-        if (! Cache::add(self::LAST_ALERT_KEY, Carbon::now()->toIso8601String(), $repeatSeconds)) {
+        if (! Cache::add($cacheKey, Carbon::now()->toIso8601String(), $repeatSeconds)) {
             return self::SUCCESS;
         }
 
@@ -64,42 +82,47 @@ class AlertUnconfirmedOrders extends Command
             $response = Http::when($token !== '', fn ($request) => $request->withToken($token))
                 ->timeout(15)
                 ->post(rtrim((string) config('services.ntfy.url'), '/'), [
-                    'topic' => $topic,
+                    'topic' => (string) config('services.ntfy.topic'),
                     'title' => self::TITLE,
-                    'message' => $this->message($waiting->all()),
+                    'message' => $this->message($kind['name'], $numbers),
                     'priority' => 5,
-                    'tags' => ['rotating_light'],
-                    'click' => route('dashboard.orders'),
+                    'tags' => [$kind['tag']],
+                    'click' => route('dashboard.orders', ['tab' => $kind['tab']]),
                 ]);
         } catch (ConnectionException $e) {
-            return $this->failed('ntfy could not be reached', ['error' => $e->getMessage()]);
+            return $this->failed($cacheKey, 'ntfy could not be reached', ['error' => $e->getMessage()]);
         }
 
         if (! $response->successful()) {
-            return $this->failed("ntfy refused the alert (HTTP {$response->status()})", ['body' => $response->body()]);
+            return $this->failed($cacheKey, "ntfy refused the alert (HTTP {$response->status()})", ['body' => $response->body()]);
         }
 
-        $this->info("Alerted ntfy about {$waiting->count()} unconfirmed order(s): {$waiting->implode(', ')}.");
+        $this->info("Alerted ntfy about {$kind['name']}: ".implode(', ', $numbers).'.');
 
         return self::SUCCESS;
     }
 
+    public static function lastAlertKey(string $kind): string
+    {
+        return "orders:unconfirmed-alert:last-call:{$kind}";
+    }
+
     /** @param  list<string>  $numbers */
-    private function message(array $numbers): string
+    private function message(string $kind, array $numbers): string
     {
         $count = count($numbers);
         $lead = $count === 1
-            ? 'O comandă așteaptă să fie acceptată'
+            ? 'o comandă așteaptă să fie acceptată'
             : "{$count} comenzi așteaptă să fie acceptate";
 
-        return $lead.': '.implode(', ', $numbers);
+        return "{$kind}: {$lead}: ".implode(', ', $numbers);
     }
 
     /** @param  array<string, mixed>  $context */
-    private function failed(string $reason, array $context): int
+    private function failed(string $cacheKey, string $reason, array $context): int
     {
         // Let the next sweep try again rather than wait out the window.
-        Cache::forget(self::LAST_ALERT_KEY);
+        Cache::forget($cacheKey);
         Log::error('Unconfirmed-order alert failed: '.$reason, $context);
         $this->error($reason.'.');
 
