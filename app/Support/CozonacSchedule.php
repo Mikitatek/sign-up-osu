@@ -6,9 +6,9 @@ use Carbon\CarbonImmutable;
 
 /**
  * When the Christmas cozonaci can be had. They are baked to order, so an
- * order is for at least two days ahead. Delivery is free and only on a few
- * days before Christmas and New Year; pickup at the shop is any day up to
- * the last one. Keep the days in step with resources/js/Components/Shop/cozonaci.js.
+ * order is for at least two days ahead, and only for a few days before
+ * Christmas and New Year: delivery (free) and pickup at the shop alike.
+ * Keep the days in step with resources/js/Components/Shop/cozonaci.js.
  */
 final class CozonacSchedule
 {
@@ -39,15 +39,15 @@ final class CozonacSchedule
         $day = $date && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)
             ? CarbonImmutable::createFromFormat('!Y-m-d', $date, self::TIMEZONE)
             : null;
-        if (! $day || $day->lessThan($earliest) || $day->greaterThan($last)) {
-            return $deliveryType === 'livrare'
-                ? 'Alege o zi de livrare: '.self::DELIVERY_DAYS_TEXT.', cu cel puțin 2 zile înainte.'
-                : 'Alege o zi de ridicare între '.$earliest->format('d.m').' și '.$last->format('d.m').'.';
-        }
+        $onADay = $day
+            && $day->year === $today->year
+            && $day->month === 12
+            && in_array($day->day, self::DELIVERY_DAYS, true);
 
-        if ($deliveryType === 'livrare'
-            && ! ($day->month === 12 && in_array($day->day, self::DELIVERY_DAYS, true))) {
-            return 'Livrăm cozonacii doar pe '.self::DELIVERY_DAYS_TEXT.'.';
+        if (! $onADay || $day->lessThan($earliest) || $day->greaterThan($last)) {
+            return $deliveryType === 'livrare'
+                ? 'Livrăm cozonacii doar pe '.self::DELIVERY_DAYS_TEXT.', comandați cu cel puțin 2 zile înainte.'
+                : 'Cozonacii se pot ridica doar pe '.self::DELIVERY_DAYS_TEXT.', comandați cu cel puțin 2 zile înainte.';
         }
 
         return null;

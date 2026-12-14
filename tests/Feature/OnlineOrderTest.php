@@ -256,13 +256,25 @@ class OnlineOrderTest extends TestCase
             ->assertJsonPath('error', 'Comenzile de cozonaci s-au încheiat pentru anul acesta.');
     }
 
-    public function test_cozonaci_can_be_picked_up_on_any_day_until_the_30th(): void
+    public function test_cozonaci_are_picked_up_only_on_the_same_days_they_are_delivered(): void
     {
-        $payload = $this->cozonacOrder(['deliveryType' => 'ridicare', 'street' => null, 'city' => null, 'scheduledDate' => '2026-12-18']);
-        $this->postJson('/place-cash-order', $payload)->assertOk();
+        $payload = $this->cozonacOrder(['deliveryType' => 'ridicare', 'street' => null, 'city' => null]);
 
-        $payload['orderData']['scheduledDate'] = '2026-12-31';
-        $this->postJson('/place-cash-order', $payload)->assertStatus(422);
+        // the order that got through on 14 December, for a pickup on the 16th
+        Carbon::setTestNow(Carbon::create(2026, 12, 14, 19, 10, 0, CozonacSchedule::TIMEZONE));
+        // the route takes 5 a minute
+        foreach (['2026-12-16', '2026-12-18', '2027-12-22'] as $date) {
+            $payload['orderData']['scheduledDate'] = $date;
+            $this->postJson('/place-cash-order', $payload)
+                ->assertStatus(422)
+                ->assertJsonPath('error', 'Cozonacii se pot ridica doar pe 22, 23, 24 și 29, 30 decembrie, comandați cu cel puțin 2 zile înainte.');
+        }
+
+        foreach (['2026-12-22', '2026-12-30'] as $date) {
+            $payload['orderData']['scheduledDate'] = $date;
+            $this->postJson('/place-cash-order', $payload)->assertOk();
+        }
+        $this->assertSame(2, Order::count());
     }
 
     public function test_cozonaci_and_kurtos_are_separate_orders(): void

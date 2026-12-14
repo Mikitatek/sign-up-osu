@@ -93,7 +93,10 @@ export const COZONAC_PAGE = "/editie-speciala";
 export const COZONAC_CART_KEY = "osu_cart_cozonaci";
 export const KURTOS_CART_KEY = "osu_cart";
 
-/** Free delivery, only on these days: before Christmas and before New Year. */
+/**
+ * The only days cozonaci go out, before Christmas and before New Year: free
+ * delivery and pickup at the shop alike.
+ */
 export const DELIVERY_DAYS = [
     { group: "Înainte de Crăciun", month: 11, day: 22 },
     { group: "Înainte de Crăciun", month: 11, day: 23 },
@@ -149,8 +152,8 @@ export function cozonacSchedule(now = new Date()) {
         earliest: localDate(earliest),
         lastDay: localDate(lastDay),
         deliveryDays,
-        /** orders are still taken (for delivery or pickup) */
-        open: earliest <= lastDay && (month === 10 || month === 11),
+        /** orders are still taken: one of the days is still far enough ahead */
+        open: deliveryDays.length > 0 && (month === 10 || month === 11),
         /** the last day an order can be placed */
         lastOrderDay: new Date(year, 11, 30 - LEAD_DAYS),
     };

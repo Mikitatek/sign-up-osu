@@ -84,8 +84,8 @@ const CART_KEY = COZONAC_CART_KEY;
 const ASAP = "La orice oră";
 
 export default function EditieLimitata() {
-    // Delivery only on a few fixed days; pickup any day until 30 December.
-    // Either way, at least 2 days ahead: the cozonaci are baked to order.
+    // Delivery and pickup only on a few fixed days, at least 2 days ahead:
+    // the cozonaci are baked to order.
     const today = new Date();
     const schedule = cozonacSchedule(today);
     const minOrderDate = schedule.earliest;
@@ -94,7 +94,6 @@ export default function EditieLimitata() {
     const canStillOrder = schedule.open;
     const canDeliver = deliveryDates.length > 0;
     const daysToChristmas = daysUntilChristmas(today);
-    const fmt = (d) => d.split("-").reverse().join(".");
 
     const [cartItems, setCartItems] = useState([]);
     const [kurtosCount, setKurtosCount] = useState(0);
@@ -173,12 +172,9 @@ export default function EditieLimitata() {
 
     useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-    // a delivery can only be on one of the delivery days
+    // delivery and pickup can only be on one of the days
     useEffect(() => {
-        if (
-            formData.deliveryType === "livrare" &&
-            !deliveryDates.includes(formData.scheduledDate)
-        ) {
+        if (!deliveryDates.includes(formData.scheduledDate)) {
             setFormData((f) => ({
                 ...f,
                 scheduledDate: deliveryDates[0] ?? minOrderDate,
@@ -304,18 +300,11 @@ export default function EditieLimitata() {
             return;
         }
         const date = formData.scheduledDate || minOrderDate;
-        if (
-            formData.deliveryType === "livrare" &&
-            !deliveryDates.includes(date)
-        ) {
+        if (!deliveryDates.includes(date)) {
             setCheckoutError(
-                `Livrăm cozonacii doar pe ${DELIVERY_DAYS_TEXT}. Alege una dintre zilele de mai sus.`,
-            );
-            return;
-        }
-        if (date < minOrderDate || date > maxOrderDate) {
-            setCheckoutError(
-                `Poți veni după cozonaci în orice zi între ${fmt(minOrderDate)} și ${fmt(maxOrderDate)}.`,
+                formData.deliveryType === "livrare"
+                    ? `Livrăm cozonacii doar pe ${DELIVERY_DAYS_TEXT}. Alege una dintre zilele de mai sus.`
+                    : `Cozonacii se pot ridica doar pe ${DELIVERY_DAYS_TEXT}. Alege una dintre zilele de mai sus.`,
             );
             return;
         }
@@ -668,7 +657,7 @@ export default function EditieLimitata() {
                                     <br />
                                     {STORE.street}, {STORE.city}
                                     <br />
-                                    în orice zi până pe 30 decembrie,
+                                    pe {DELIVERY_DAYS_TEXT},
                                     <br />
                                     între {STORE.hours}
                                 </p>
@@ -959,12 +948,9 @@ export default function EditieLimitata() {
                     minDate: minOrderDate,
                     maxDate: maxOrderDate,
                     asapLabel: ASAP,
-                    dayOptions: (type) =>
-                        type === "livrare"
-                            ? groupedDays(schedule.deliveryDays)
-                            : null,
+                    dayOptions: () => groupedDays(schedule.deliveryDays),
                     hint: isPickup
-                        ? `Vii după ei la ${STORE.place}, ${STORE.street}, în orice zi până pe 30 decembrie, între ${STORE.hours}.`
+                        ? `Vii după ei la ${STORE.place}, ${STORE.street}, pe ${DELIVERY_DAYS_TEXT}, între ${STORE.hours}.`
                         : `Livrarea e gratuită. Livrăm doar pe ${DELIVERY_DAYS_TEXT}.`,
                 }}
                 notice={
