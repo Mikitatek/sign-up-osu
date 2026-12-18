@@ -27,7 +27,6 @@ import {
     COZONAC_PAGE,
     COZONAC_PRODUCTS,
     DELIVERY_DAYS_TEXT,
-    cozonacSchedule,
 } from "@/Components/Shop/cozonaci";
 
 /**
@@ -184,7 +183,7 @@ function ProductCard({ product, onOpen, onAdd }) {
     );
 }
 
-export default function ShopPage() {
+export default function ShopPage({ cozonaciOpen }) {
     const [products, setProducts] = useState([]);
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [selectedOptions, setSelectedOptions] = useState([]);
@@ -652,7 +651,7 @@ export default function ShopPage() {
 
     const month = now.getMonth();
     // while cozonaci can be ordered, they lead the home page
-    const cozonacStar = cozonacSchedule(now).open;
+    const cozonacStar = cozonaciOpen;
     const KurtosTitle = cozonacStar ? "h2" : "h1";
     const isWinter = month === 11 || month === 0;
 

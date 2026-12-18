@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Stripe\ApiRequestor;
 use Stripe\HttpClient\ClientInterface;
 use Tests\TestCase;
@@ -41,6 +42,7 @@ class OnlineOrderTest extends TestCase
         config([
             'services.stripe.secret' => 'sk_test_fake',
             'ordering.notification_email' => 'comenzi@osu.test',
+            'ordering.cozonaci_closed_year' => null,
         ]);
         Mail::fake();
 
@@ -275,6 +277,72 @@ class OnlineOrderTest extends TestCase
             $this->postJson('/place-cash-order', $payload)->assertOk();
         }
         $this->assertSame(2, Order::count());
+    }
+
+    public function test_stopping_the_cozonaci_takes_them_off_the_site_for_that_year(): void
+    {
+        $payload = $this->cozonacOrder();
+        $this->get('/magazin')->assertInertia(fn ($page) => $page->where('cozonaciOpen', true));
+        $this->get('/editie-speciala')->assertOk();
+
+        config(['ordering.cozonaci_closed_year' => 2026]);
+        $this->get('/magazin')->assertInertia(fn ($page) => $page->where('cozonaciOpen', false));
+        $this->get('/editie-speciala')->assertRedirect(route('magazin'));
+        $this->postJson('/place-cash-order', $payload)
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'Comenzile de cozonaci s-au încheiat pentru anul acesta.');
+        $this->assertSame(0, Order::count());
+
+        // out of season until November, then back by itself
+        Carbon::setTestNow(Carbon::create(2027, 10, 31, 12, 0, 0, CozonacSchedule::TIMEZONE));
+        $this->assertFalse(CozonacSchedule::isOpen());
+        Carbon::setTestNow(Carbon::create(2027, 11, 1, 12, 0, 0, CozonacSchedule::TIMEZONE));
+        $this->assertTrue(CozonacSchedule::isOpen());
+    }
+
+    public function test_an_admin_can_export_the_cozonac_orders_to_excel(): void
+    {
+        $this->placedOrder(); // kurtos: not in the file
+        $order = $this->cozonacBoardOrder('2026-12-23', [
+            ['name' => 'Cozonac cu mac', 'option' => '-', 'quantity' => 2, 'unit_amount' => 3990],
+            ['name' => 'Cozonac cu nucă', 'option' => '-', 'quantity' => 1, 'unit_amount' => 3990],
+        ]);
+        $order->update(['contact_name' => '=1+1', 'total' => 11970]);
+        $first = $this->cozonacBoardOrder('2026-12-22', [['name' => 'Cozonac cu mac', 'option' => '-', 'quantity' => 1]]);
+        $cancelled = $this->cozonacBoardOrder('2026-12-23', [['name' => 'Cozonac cu mac', 'option' => '-', 'quantity' => 5]]);
+        $cancelled->update(['status' => OrderStatus::Cancelled, 'cancelled_at' => now(), 'cancellation_reason' => 'S-a răzgândit']);
+        $this->cozonacBoardOrder('2026-12-23', [])->update(['status' => OrderStatus::PendingPayment]);
+
+        $url = route('dashboard.orders.export-cozonaci');
+        $seller = User::factory()->create();
+        $seller->forceFill(['is_seller' => true])->save();
+        $this->get($url)->assertRedirect(route('login'));
+        $this->actingAs($seller)->get($url)->assertRedirect();
+
+        $response = $this->actingAs($this->admin())->get($url)->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'cozo');
+        file_put_contents($path, $response->streamedContent());
+        $file = IOFactory::load($path);
+        unlink($path);
+
+        $rows = $file->getSheetByName('Comenzi')->toArray(null, false, false);
+        $this->assertCount(4, $rows);
+        $this->assertSame($first->fresh()->number, $rows[1][0]);
+        $row = array_combine($rows[0], $rows[2]);
+        $this->assertSame('=1+1', $row['Client']);
+        $this->assertSame('s', $file->getSheetByName('Comenzi')->getCell('F3')->getDataType());
+        $this->assertSame('0712345678', $row['Telefon']);
+        $this->assertSame("2 × Cozonac cu mac\n1 × Cozonac cu nucă", $row['Produse']);
+        $this->assertEquals(119.7, $row['Total (lei)']);
+        $this->assertSame('S-a răzgândit', array_combine($rows[0], $rows[3])['Motiv anulare']);
+
+        // the cancelled order is listed, but not counted
+        $this->assertEquals([
+            ['Produs', '22.12.2026', '23.12.2026', 'Total'],
+            ['Cozonac cu mac', 1, 2, 3],
+            ['Cozonac cu nucă', 0, 1, 1],
+            ['TOTAL', 1, 3, 4],
+        ], $file->getSheetByName('Bucăți pe zile')->toArray(null, false, false));
     }
 
     public function test_cozonaci_and_kurtos_are_separate_orders(): void

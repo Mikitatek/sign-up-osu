@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Support\CozonacSchedule;
 use Inertia\Inertia;
 
 class MagazinController extends Controller
@@ -10,7 +11,9 @@ class MagazinController extends Controller
     // Display the form
     public function showMagazin()
     {
-        return Inertia::render('Magazin'); // This should match the component name
+        return Inertia::render('Magazin', [
+            'cozonaciOpen' => CozonacSchedule::isOpen(),
+        ]);
     }
 
     /** Public catalog — local products, în forma pe care o consumă frontend-ul. */
@@ -28,6 +31,11 @@ class MagazinController extends Controller
 
     public function showEditieLimitata()
     {
+        // out of season, old links and bookmarks lead to the shop
+        if (! CozonacSchedule::isOpen()) {
+            return redirect()->route('magazin');
+        }
+
         return Inertia::render('EditieLimitata'); // This should match the component name
     }
 

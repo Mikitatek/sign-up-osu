@@ -63,6 +63,7 @@ class CozonacLineupTest extends TestCase
     public function test_the_4_pack_is_ordered_by_slug_at_its_own_price(): void
     {
         Mail::fake();
+        config(['ordering.cozonaci_closed_year' => null]);
         Carbon::setTestNow(Carbon::create(2026, 12, 3, 12, 0, 0, 'Europe/Bucharest'));
         $this->seasonalProduct('cozonac-nuca-ciocolata-2025');
         $this->runLineupMigration();

@@ -397,7 +397,7 @@ function CancelModal({ order, onClose }) {
 }
 
 export default function Orders({ tab, orders, counts, production }) {
-    const { flash } = usePage().props;
+    const { auth, flash } = usePage().props;
     const cozonaci = tab === "cozonaci";
 
     const [dragged, setDragged] = useState(null);
@@ -501,6 +501,15 @@ export default function Orders({ tab, orders, counts, production }) {
                     <div className="rounded border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
                         {flash.error}
                     </div>
+                )}
+
+                {cozonaci && auth.user?.is_admin && (
+                    <a
+                        href={route("dashboard.orders.export-cozonaci")}
+                        className="inline-block rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800"
+                    >
+                        Descarcă Excel
+                    </a>
                 )}
 
                 {cozonaci && <Production production={production} />}

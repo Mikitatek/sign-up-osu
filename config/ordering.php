@@ -4,6 +4,10 @@ return [
     // Where new-order emails go; the real address lives only in each .env.
     'notification_email' => env('ORDER_NOTIFICATION_EMAIL', ''),
 
+    // The year the cozonaci were stopped early: no orders and no cozonaci on
+    // the site until the next season (November). null follows the calendar.
+    'cozonaci_closed_year' => 2026,
+
     /*
     |--------------------------------------------------------------------------
     | Alert for unaccepted orders

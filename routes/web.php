@@ -111,6 +111,8 @@ Route::middleware(['auth', 'verified', 'admin'])->group(function () {
         return Inertia::render('Dashboard');
     })->name('dashboard');
 
+    Route::get('/dashboard/comenzi/export-cozonaci', [OrderController::class, 'exportCozonaci'])->name('dashboard.orders.export-cozonaci');
+
     // Newsletter
     Route::get('/dashboard/newsletter', [NewsletterController::class, 'index'])->name('dashboard.newsletter');
     Route::delete('dashboard/newsletter/{id}', [NewsletterController::class, 'destroy'])->name('dashboard.newsletter.destroy');

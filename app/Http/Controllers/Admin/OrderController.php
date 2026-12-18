@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Support\CozonacOrdersExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Stripe\Exception\ApiErrorException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
@@ -165,6 +168,23 @@ class OrderController extends Controller
         }
 
         return back();
+    }
+
+    /** Every cozonac order, as an Excel file: unlike the board, nothing is cut off. */
+    public function exportCozonaci(): StreamedResponse
+    {
+        $orders = Order::where('is_cozonac', true)
+            ->where('status', '!=', OrderStatus::PendingPayment)
+            ->orderBy('scheduled_date')
+            ->orderBy('placed_at')
+            ->get();
+        $spreadsheet = CozonacOrdersExport::build($orders);
+
+        return response()->streamDownload(
+            fn () => (new Xlsx($spreadsheet))->save('php://output'),
+            'comenzi-cozonaci-'.now('Europe/Bucharest')->format('Y-m-d').'.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        );
     }
 
     private function present(Order $order): array
