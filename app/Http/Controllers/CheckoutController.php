@@ -255,7 +255,7 @@ class CheckoutController extends Controller
             if ($problem) {
                 throw new HttpResponseException(response()->json(['error' => $problem], 422));
             }
-        } elseif ($pause = OrderPause::current()) {
+        } elseif (($pause = OrderPause::current())?->stops($form['deliveryType'])) {
             throw new HttpResponseException(response()->json(['error' => $pause->customerMessage()], 422));
         }
 

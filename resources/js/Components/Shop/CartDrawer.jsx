@@ -209,6 +209,7 @@ export default function CartDrawer({
     formData,
     setFormData,
     allowPickup = true,
+    allowDelivery = true,
     paymentMethods = ["card", "cash"],
     schedule,
     notice = "",
@@ -342,7 +343,7 @@ export default function CartDrawer({
                         <p className="text-xs text-gray-500">
                             {step === "cart"
                                 ? `${itemCount} ${itemCount === 1 ? "produs" : "produse"}`
-                                : "Pasul 2 din 2 · livrare și plată"}
+                                : `Pasul 2 din 2 · ${allowDelivery ? "livrare" : "ridicare"} și plată`}
                         </p>
                     </div>
                     <button
@@ -591,8 +592,16 @@ export default function CartDrawer({
                                         hint: "de la noi, gratuit",
                                         icon: ICONS.store,
                                     },
-                                ]}
+                                ].filter(
+                                    (o) =>
+                                        allowDelivery || o.value !== "livrare",
+                                )}
                             />
+                            {!allowDelivery && (
+                                <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+                                    Momentan nu facem livrări, doar ridicare.
+                                </p>
+                            )}
                             {isPickup && (
                                 <p className="mt-3 flex items-start gap-2 rounded-xl bg-[#f6ead2]/60 p-3 text-sm text-gray-700">
                                     <Icon
@@ -970,7 +979,9 @@ export default function CartDrawer({
                                 onClick={() => setStep("details")}
                                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#194039] py-3.5 font-bold text-white transition hover:bg-[#f24738] active:scale-[0.99]"
                             >
-                                Continuă spre livrare
+                                {allowDelivery
+                                    ? "Continuă spre livrare"
+                                    : "Continuă spre ridicare"}
                                 <Icon
                                     d={ICONS.arrow}
                                     className="h-5 w-5"

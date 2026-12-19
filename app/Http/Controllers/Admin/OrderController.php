@@ -57,19 +57,23 @@ class OrderController extends Controller
                 ->values(),
             'counts' => $this->counts(),
             'production' => $cozonac ? $this->production($open) : [],
-            'pause' => OrderPause::current()?->only('reason', 'created_at'),
+            'pause' => OrderPause::current()?->only('reason', 'allows_pickup', 'created_at'),
         ]);
     }
 
-    /** Stop taking online orders, or change the reason while they are stopped. */
+    /**
+     * Stop the online orders, all or only the deliveries, or change what is
+     * stopped and why.
+     */
     public function pause(Request $request)
     {
-        $reason = $request->validate([
+        $data = $request->validate([
             'reason' => ['nullable', 'string', 'max:500'],
-        ])['reason'] ?? null;
+            'allows_pickup' => ['required', 'boolean'],
+        ]);
 
         $pause = OrderPause::current() ?? new OrderPause(['paused_by' => $request->user()->id]);
-        $pause->fill(['reason' => $reason])->save();
+        $pause->fill(['reason' => $data['reason'] ?? null, 'allows_pickup' => $data['allows_pickup']])->save();
 
         return back();
     }

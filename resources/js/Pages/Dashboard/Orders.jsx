@@ -396,14 +396,16 @@ function CancelModal({ order, onClose }) {
     );
 }
 
-/** Stops the shop's online orders, with an optional reason for the customers. */
+/** Stops the shop's online orders, or only the deliveries, with an optional reason. */
 function OrderingSwitch({ pause }) {
     const [editing, setEditing] = useState(false);
     const [reason, setReason] = useState("");
+    const [allowsPickup, setAllowsPickup] = useState(false);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
 
     const edit = () => {
+        setAllowsPickup(pause?.allows_pickup ?? false);
         setReason(pause?.reason ?? "");
         setError("");
         setEditing(true);
@@ -425,7 +427,9 @@ function OrderingSwitch({ pause }) {
                 <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 p-4">
                     <div>
                         <p className="font-bold text-red-800">
-                            Comenzile online sunt oprite din{" "}
+                            {pause.allows_pickup
+                                ? "Livrările sunt oprite, comenzile cu ridicare merg, din"
+                                : "Comenzile online sunt oprite din"}{" "}
                             {time(pause.created_at)}
                         </p>
                         <p className="whitespace-pre-line text-sm text-gray-700">
@@ -441,7 +445,7 @@ function OrderingSwitch({ pause }) {
                             disabled={busy}
                             className="rounded border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-50"
                         >
-                            Schimbă motivul
+                            Modifică
                         </button>
                         <button
                             type="button"
@@ -449,7 +453,9 @@ function OrderingSwitch({ pause }) {
                             disabled={busy}
                             className="rounded bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-50"
                         >
-                            Pornește comenzile
+                            {pause.allows_pickup
+                                ? "Pornește livrările"
+                                : "Pornește comenzile"}
                         </button>
                     </div>
                 </section>
@@ -470,15 +476,38 @@ function OrderingSwitch({ pause }) {
             >
                 <div className="p-5">
                     <h3 className="text-lg font-bold">
-                        {pause ? "Schimbi motivul?" : "Oprești comenzile online?"}
+                        {pause ? "Ce e oprit acum" : "Oprești comenzile online?"}
                     </h3>
-                    {!pause && (
-                        <p className="mt-1 text-sm text-gray-600">
-                            Nu se mai pot plasa comenzi pe site, nici cu livrare,
-                            nici cu ridicare, până le pornești din nou. Cele deja
-                            primite rămân aici.
-                        </p>
-                    )}
+                    <p className="mt-1 text-sm text-gray-600">
+                        Rămân oprite până le pornești din nou. Comenzile deja
+                        primite rămân aici.
+                    </p>
+                    <fieldset className="mt-3 space-y-2" disabled={busy}>
+                        <legend className="text-sm font-semibold text-gray-800">
+                            Ce oprești
+                        </legend>
+                        {[
+                            [false, "Toate comenzile", "nici livrare, nici ridicare"],
+                            [true, "Doar livrările", "se poate comanda cu ridicare"],
+                        ].map(([value, label, hint]) => (
+                            <label
+                                key={label}
+                                className="flex items-center gap-2 text-sm"
+                            >
+                                <input
+                                    type="radio"
+                                    name="allows_pickup"
+                                    checked={allowsPickup === value}
+                                    onChange={() => setAllowsPickup(value)}
+                                    className="text-emerald-800 focus:ring-emerald-800"
+                                />
+                                <span>
+                                    <span className="font-semibold">{label}</span>{" "}
+                                    <span className="text-gray-600">({hint})</span>
+                                </span>
+                            </label>
+                        ))}
+                    </fieldset>
                     <label
                         htmlFor="pause-reason"
                         className="mt-3 block text-sm font-semibold text-gray-800"
@@ -505,12 +534,17 @@ function OrderingSwitch({ pause }) {
                             onClick={() =>
                                 send("dashboard.orders.pause", {
                                     reason: reason.trim(),
+                                    allows_pickup: allowsPickup,
                                 })
                             }
                             disabled={busy}
                             className="flex-1 rounded bg-red-600 py-2 font-bold text-white hover:bg-red-700 disabled:opacity-50"
                         >
-                            {pause ? "Salvează motivul" : "Oprește comenzile"}
+                            {pause
+                                ? "Salvează"
+                                : allowsPickup
+                                  ? "Oprește livrările"
+                                  : "Oprește comenzile"}
                         </button>
                         <button
                             type="button"

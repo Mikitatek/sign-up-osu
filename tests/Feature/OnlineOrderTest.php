@@ -989,7 +989,7 @@ class OnlineOrderTest extends TestCase
         $product = $this->product();
         $admin = $this->admin();
 
-        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => 'Revenim pe 4 ianuarie.']);
+        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => 'Revenim pe 4 ianuarie.', 'allows_pickup' => false]);
 
         $message = 'Momentan nu preluăm comenzi online. Revenim pe 4 ianuarie.';
         $this->postJson('/place-cash-order', $this->payload($product))->assertStatus(422)->assertJson(['error' => $message]);
@@ -1014,13 +1014,31 @@ class OnlineOrderTest extends TestCase
     {
         $admin = $this->admin();
 
-        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => ''])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => '', 'allows_pickup' => false])->assertSessionHasNoErrors();
         $this->assertNull(OrderPause::current()->reason);
         $this->assertSame('Momentan nu preluăm comenzi online.', OrderPause::current()->customerMessage());
 
-        $this->post(route('dashboard.orders.pause'), ['reason' => 'Nu mai avem aluat.']);
+        $this->post(route('dashboard.orders.pause'), ['reason' => 'Nu mai avem aluat.', 'allows_pickup' => false]);
         $this->assertSame('Nu mai avem aluat.', OrderPause::sole()->reason);
         $this->assertSame($admin->id, OrderPause::sole()->paused_by);
+    }
+
+    public function test_stopping_only_the_deliveries_still_takes_pickup_orders(): void
+    {
+        $product = $this->product();
+
+        $this->actingAs($this->admin())->post(route('dashboard.orders.pause'), [
+            'reason' => 'Revenim pe 4 ianuarie.',
+            'allows_pickup' => true,
+        ]);
+
+        $this->get('/magazin')->assertInertia(fn ($page) => $page->where('pause.allows_pickup', true));
+        $refused = ['error' => 'Momentan nu facem livrări, dar poți comanda cu ridicare. Revenim pe 4 ianuarie.'];
+        $this->postJson('/place-cash-order', $this->payload($product))->assertStatus(422)->assertJson($refused);
+        $this->postJson('/create-checkout-session', $this->payload($product))->assertStatus(422)->assertJson($refused);
+
+        $this->postJson('/place-cash-order', $this->payload($product, ['deliveryType' => 'ridicare']))->assertOk();
+        $this->assertSame('ridicare', Order::sole()->delivery_type);
     }
 
     public function test_stopped_orders_leave_the_cozonaci_on_their_own_schedule(): void

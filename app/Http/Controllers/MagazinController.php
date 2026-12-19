@@ -14,7 +14,7 @@ class MagazinController extends Controller
     {
         return Inertia::render('Magazin', [
             'cozonaciOpen' => CozonacSchedule::isOpen(),
-            'pause' => OrderPause::current()?->only('reason'),
+            'pause' => OrderPause::current()?->only('reason', 'allows_pickup'),
         ]);
     }
 

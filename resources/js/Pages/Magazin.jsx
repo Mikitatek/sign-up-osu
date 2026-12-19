@@ -211,7 +211,7 @@ export default function ShopPage({ cozonaciOpen, pause }) {
         floor: "",
         city: "",
         ...rememberedContact(),
-        deliveryType: "livrare",
+        deliveryType: pause ? "ridicare" : "livrare",
         paymentMethod: "card",
         notes: "",
         scheduledDate: "",
@@ -672,11 +672,19 @@ export default function ShopPage({ cozonaciOpen, pause }) {
                         className="mx-4 my-4 rounded-2xl bg-[#ffcf7a] px-5 py-4 text-center text-[#194039] shadow md:mx-6"
                     >
                         <p className="text-lg font-bold md:text-xl">
-                            Momentan nu preluăm comenzi online
+                            {pause.allows_pickup
+                                ? "Momentan nu facem livrări, doar ridicare"
+                                : "Momentan nu preluăm comenzi online"}
                         </p>
                         {pause.reason && (
                             <p className="mt-1 whitespace-pre-line text-sm font-medium md:text-base">
                                 {pause.reason}
+                            </p>
+                        )}
+                        {pause.allows_pickup && (
+                            <p className="mt-1 text-sm font-medium md:text-base">
+                                Poți comanda online și ridici de la{" "}
+                                {STORE.place}, zilnic între {STORE.hours}.
                             </p>
                         )}
                     </section>
@@ -880,7 +888,7 @@ export default function ShopPage({ cozonaciOpen, pause }) {
                                             onClick={scrollToMenu}
                                             className="cozo-shine rounded-full bg-[#f24738] px-7 py-3 font-bold text-white shadow-lg transition hover:scale-[1.03]"
                                         >
-                                            {pause
+                                            {pause && !pause.allows_pickup
                                                 ? "Vezi meniul"
                                                 : "Comandă acum"}
                                         </button>
@@ -1320,8 +1328,9 @@ export default function ShopPage({ cozonaciOpen, pause }) {
                 }}
                 notice={closedNotice}
                 blocked={!canOrderNow}
+                allowDelivery={!pause}
                 paused={
-                    pause
+                    pause && !pause.allows_pickup
                         ? `Momentan nu preluăm comenzi online. ${pause.reason ?? ""}`.trim()
                         : ""
                 }
