@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\OrderPause;
 use App\Support\CozonacOrdersExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -56,7 +57,28 @@ class OrderController extends Controller
                 ->values(),
             'counts' => $this->counts(),
             'production' => $cozonac ? $this->production($open) : [],
+            'pause' => OrderPause::current()?->only('reason', 'created_at'),
         ]);
+    }
+
+    /** Stop taking online orders, or change the reason while they are stopped. */
+    public function pause(Request $request)
+    {
+        $reason = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ])['reason'] ?? null;
+
+        $pause = OrderPause::current() ?? new OrderPause(['paused_by' => $request->user()->id]);
+        $pause->fill(['reason' => $reason])->save();
+
+        return back();
+    }
+
+    public function resume()
+    {
+        OrderPause::whereNull('ended_at')->update(['ended_at' => now()]);
+
+        return back();
     }
 
     /** Per board: orders still waiting to be accepted, and orders open in all. */

@@ -396,7 +396,138 @@ function CancelModal({ order, onClose }) {
     );
 }
 
-export default function Orders({ tab, orders, counts, production }) {
+/** Stops the shop's online orders, with an optional reason for the customers. */
+function OrderingSwitch({ pause }) {
+    const [editing, setEditing] = useState(false);
+    const [reason, setReason] = useState("");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    const edit = () => {
+        setReason(pause?.reason ?? "");
+        setError("");
+        setEditing(true);
+    };
+
+    const send = (name, data = {}) =>
+        router.post(route(name), data, {
+            preserveScroll: true,
+            preserveState: true,
+            onBefore: () => setBusy(true),
+            onFinish: () => setBusy(false),
+            onSuccess: () => setEditing(false),
+            onError: (errors) => setError(errors.reason || ""),
+        });
+
+    return (
+        <>
+            {pause ? (
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 p-4">
+                    <div>
+                        <p className="font-bold text-red-800">
+                            Comenzile online sunt oprite din{" "}
+                            {time(pause.created_at)}
+                        </p>
+                        <p className="whitespace-pre-line text-sm text-gray-700">
+                            {pause.reason
+                                ? `Clienții văd: „${pause.reason}”`
+                                : "Fără motiv afișat clienților."}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            onClick={edit}
+                            disabled={busy}
+                            className="rounded border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-50"
+                        >
+                            Schimbă motivul
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => send("dashboard.orders.resume")}
+                            disabled={busy}
+                            className="rounded bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-50"
+                        >
+                            Pornește comenzile
+                        </button>
+                    </div>
+                </section>
+            ) : (
+                <button
+                    type="button"
+                    onClick={edit}
+                    className="rounded bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
+                >
+                    Oprește comenzile
+                </button>
+            )}
+
+            <Modal
+                show={editing}
+                onClose={busy ? () => {} : () => setEditing(false)}
+                maxWidth="md"
+            >
+                <div className="p-5">
+                    <h3 className="text-lg font-bold">
+                        {pause ? "Schimbi motivul?" : "Oprești comenzile online?"}
+                    </h3>
+                    {!pause && (
+                        <p className="mt-1 text-sm text-gray-600">
+                            Nu se mai pot plasa comenzi pe site, nici cu livrare,
+                            nici cu ridicare, până le pornești din nou. Cele deja
+                            primite rămân aici.
+                        </p>
+                    )}
+                    <label
+                        htmlFor="pause-reason"
+                        className="mt-3 block text-sm font-semibold text-gray-800"
+                    >
+                        Motiv (opțional)
+                    </label>
+                    <textarea
+                        id="pause-reason"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        maxLength={500}
+                        rows={3}
+                        disabled={busy}
+                        autoFocus
+                        className="mt-1 w-full rounded border-gray-300 text-sm"
+                    />
+                    <p className="mt-1 text-xs text-gray-600">
+                        Clienții îl văd în magazin și în coș.
+                    </p>
+                    {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
+                    <div className="mt-4 flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() =>
+                                send("dashboard.orders.pause", {
+                                    reason: reason.trim(),
+                                })
+                            }
+                            disabled={busy}
+                            className="flex-1 rounded bg-red-600 py-2 font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                            {pause ? "Salvează motivul" : "Oprește comenzile"}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setEditing(false)}
+                            disabled={busy}
+                            className="flex-1 rounded border border-gray-300 bg-white py-2 font-semibold text-gray-700"
+                        >
+                            Renunță
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+        </>
+    );
+}
+
+export default function Orders({ tab, orders, counts, production, pause }) {
     const { auth, flash } = usePage().props;
     const cozonaci = tab === "cozonaci";
 
@@ -422,7 +553,7 @@ export default function Orders({ tab, orders, counts, production }) {
     useEffect(() => {
         const timer = setInterval(() => {
             if (!quiet.current) {
-                router.reload({ only: ["orders", "counts", "production"] });
+                router.reload({ only: ["orders", "counts", "production", "pause"] });
             }
         }, REFRESH_MS);
 
@@ -502,6 +633,8 @@ export default function Orders({ tab, orders, counts, production }) {
                         {flash.error}
                     </div>
                 )}
+
+                {!cozonaci && <OrderingSwitch pause={pause} />}
 
                 {cozonaci && auth.user?.is_admin && (
                     <a

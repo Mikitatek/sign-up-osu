@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\OrderPause;
 use App\Models\Product;
 use App\Support\CozonacSchedule;
 use Inertia\Inertia;
@@ -13,6 +14,7 @@ class MagazinController extends Controller
     {
         return Inertia::render('Magazin', [
             'cozonaciOpen' => CozonacSchedule::isOpen(),
+            'pause' => OrderPause::current()?->only('reason'),
         ]);
     }
 

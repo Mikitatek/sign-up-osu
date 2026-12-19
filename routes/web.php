@@ -100,6 +100,8 @@ Route::middleware('auth')->group(function () {
 // Comenzi online: admins and sellers. Sellers see nothing else in /dashboard.
 Route::middleware(['auth', 'verified', 'staff'])->group(function () {
     Route::get('/dashboard/comenzi', [OrderController::class, 'index'])->name('dashboard.orders');
+    Route::post('/dashboard/comenzi/pause', [OrderController::class, 'pause'])->name('dashboard.orders.pause');
+    Route::post('/dashboard/comenzi/resume', [OrderController::class, 'resume'])->name('dashboard.orders.resume');
     Route::post('/dashboard/comenzi/{order}/advance', [OrderController::class, 'advance'])->name('dashboard.orders.advance');
     Route::post('/dashboard/comenzi/{order}/move', [OrderController::class, 'move'])->name('dashboard.orders.move');
     Route::post('/dashboard/comenzi/{order}/cancel', [OrderController::class, 'cancel'])->name('dashboard.orders.cancel');

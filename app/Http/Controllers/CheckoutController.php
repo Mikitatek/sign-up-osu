@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\OrderPause;
 use App\Models\Product;
 use App\Services\RecaptchaVerifier;
 use App\Support\CozonacSchedule;
@@ -254,6 +255,8 @@ class CheckoutController extends Controller
             if ($problem) {
                 throw new HttpResponseException(response()->json(['error' => $problem], 422));
             }
+        } elseif ($pause = OrderPause::current()) {
+            throw new HttpResponseException(response()->json(['error' => $pause->customerMessage()], 422));
         }
 
         $discountedSubtotal = (int) round($subtotal * ((100 - $discount) / 100));

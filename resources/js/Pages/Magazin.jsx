@@ -183,7 +183,7 @@ function ProductCard({ product, onOpen, onAdd }) {
     );
 }
 
-export default function ShopPage({ cozonaciOpen }) {
+export default function ShopPage({ cozonaciOpen, pause }) {
     const [products, setProducts] = useState([]);
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [selectedOptions, setSelectedOptions] = useState([]);
@@ -665,6 +665,23 @@ export default function ShopPage({ cozonaciOpen }) {
             setIsCartOpen={openCart}
         >
             <main className="max-w-6xl mx-auto pt-[112px] md:pt-[124px] pb-12">
+                {/* ---------------- ORDERS STOPPED BY THE STAFF ---------------- */}
+                {pause && (
+                    <section
+                        role="status"
+                        className="mx-4 my-4 rounded-2xl bg-[#ffcf7a] px-5 py-4 text-center text-[#194039] shadow md:mx-6"
+                    >
+                        <p className="text-lg font-bold md:text-xl">
+                            Momentan nu preluăm comenzi online
+                        </p>
+                        {pause.reason && (
+                            <p className="mt-1 whitespace-pre-line text-sm font-medium md:text-base">
+                                {pause.reason}
+                            </p>
+                        )}
+                    </section>
+                )}
+
                 {/* ---------------- COZONACI (the star, in season) ---------------- */}
                 {cozonacStar && (
                     <section className="relative overflow-hidden bg-gradient-to-b from-[#c22d22] to-[#8f1d15] text-white shadow-xl md:mx-6 md:mt-4 md:rounded-3xl">
@@ -863,7 +880,9 @@ export default function ShopPage({ cozonaciOpen }) {
                                             onClick={scrollToMenu}
                                             className="cozo-shine rounded-full bg-[#f24738] px-7 py-3 font-bold text-white shadow-lg transition hover:scale-[1.03]"
                                         >
-                                            Comandă acum
+                                            {pause
+                                                ? "Vezi meniul"
+                                                : "Comandă acum"}
                                         </button>
                                         <a
                                             href={STORE.phoneHref}
@@ -1301,6 +1320,11 @@ export default function ShopPage({ cozonaciOpen }) {
                 }}
                 notice={closedNotice}
                 blocked={!canOrderNow}
+                paused={
+                    pause
+                        ? `Momentan nu preluăm comenzi online. ${pause.reason ?? ""}`.trim()
+                        : ""
+                }
                 error={checkoutError}
                 submitting={submitting}
                 onSubmit={handleCheckout}

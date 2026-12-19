@@ -8,6 +8,7 @@ use App\Mail\CustomerOrderCancelledMail;
 use App\Mail\CustomerOrderConfirmationMail;
 use App\Mail\RestaurantOrderPlacedMail;
 use App\Models\Order;
+use App\Models\OrderPause;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\RecaptchaVerifier;
@@ -981,6 +982,63 @@ class OnlineOrderTest extends TestCase
 
         $this->assertSame(OrderStatus::Completed, $order->fresh()->status);
         Mail::assertNothingQueued();
+    }
+
+    public function test_stopped_orders_are_refused_with_the_reason_until_started_again(): void
+    {
+        $product = $this->product();
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => 'Revenim pe 4 ianuarie.']);
+
+        $message = 'Momentan nu preluăm comenzi online. Revenim pe 4 ianuarie.';
+        $this->postJson('/place-cash-order', $this->payload($product))->assertStatus(422)->assertJson(['error' => $message]);
+        $this->postJson('/place-cash-order', $this->payload($product, ['deliveryType' => 'ridicare']))->assertStatus(422);
+        $this->postJson('/create-checkout-session', $this->payload($product))->assertStatus(422)->assertJson(['error' => $message]);
+        $this->assertSame(0, Order::count());
+        $this->assertSame([], $this->stripeRequests);
+        Mail::assertNothingQueued();
+
+        $this->get('/magazin')->assertInertia(fn ($page) => $page->where('pause.reason', 'Revenim pe 4 ianuarie.'));
+        $this->get(route('dashboard.orders'))->assertInertia(fn ($page) => $page
+            ->component('Dashboard/Orders', false)
+            ->where('pause.reason', 'Revenim pe 4 ianuarie.'));
+
+        $this->post(route('dashboard.orders.resume'));
+
+        $this->get('/magazin')->assertInertia(fn ($page) => $page->where('pause', null));
+        $this->postJson('/place-cash-order', $this->payload($product))->assertOk();
+    }
+
+    public function test_the_reason_is_optional_and_can_change_while_orders_are_stopped(): void
+    {
+        $admin = $this->admin();
+
+        $this->actingAs($admin)->post(route('dashboard.orders.pause'), ['reason' => ''])->assertSessionHasNoErrors();
+        $this->assertNull(OrderPause::current()->reason);
+        $this->assertSame('Momentan nu preluăm comenzi online.', OrderPause::current()->customerMessage());
+
+        $this->post(route('dashboard.orders.pause'), ['reason' => 'Nu mai avem aluat.']);
+        $this->assertSame('Nu mai avem aluat.', OrderPause::sole()->reason);
+        $this->assertSame($admin->id, OrderPause::sole()->paused_by);
+    }
+
+    public function test_stopped_orders_leave_the_cozonaci_on_their_own_schedule(): void
+    {
+        OrderPause::create(['reason' => 'Doar cozonaci.']);
+
+        $this->postJson('/place-cash-order', $this->cozonacOrder())->assertOk();
+    }
+
+    public function test_only_staff_can_stop_or_start_the_orders(): void
+    {
+        $this->post(route('dashboard.orders.pause'))->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create())->post(route('dashboard.orders.pause'));
+        $this->assertNull(OrderPause::current());
+
+        OrderPause::create();
+        $this->post(route('dashboard.orders.resume'));
+        $this->assertNotNull(OrderPause::current());
     }
 
     private function admin(): User

@@ -213,6 +213,7 @@ export default function CartDrawer({
     schedule,
     notice = "",
     blocked = false,
+    paused = "",
     error = "",
     submitting = false,
     onSubmit,
@@ -270,7 +271,8 @@ export default function CartDrawer({
     const emailOk = EMAIL_RE.test(formData.email);
     const addressOk = isPickup || (formData.street.trim() && formData.city);
     const detailsOk = formData.name.trim() && phoneOk && emailOk && addressOk;
-    const canSubmit = items.length > 0 && detailsOk && !blocked && !submitting;
+    const canSubmit =
+        items.length > 0 && detailsOk && !blocked && !paused && !submitting;
 
     const date = formData.scheduledDate || schedule.minDate;
     // without timeOptions the customer picks only the day (cozonaci)
@@ -958,7 +960,11 @@ export default function CartDrawer({
                             </p>
                         )}
 
-                        {step === "cart" ? (
+                        {paused ? (
+                            <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+                                {paused}
+                            </p>
+                        ) : step === "cart" ? (
                             <button
                                 type="button"
                                 onClick={() => setStep("details")}
